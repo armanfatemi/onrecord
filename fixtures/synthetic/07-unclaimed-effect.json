@@ -1,0 +1,12 @@
+{
+  "title": "Unclaimed effect: successful write call with no claim",
+  "input": {
+    "claims": [{ "tool": "send_sms" }],
+    "receipts": [
+      { "id": "step-0", "tool": "send_sms", "output": { "success": true } },
+      { "id": "step-1", "tool": "stripe_refund", "output": { "success": true, "id": "re_1" } }
+    ]
+  },
+  "expect": { "ok": true, "unclaimedEffects": ["step-1"] },
+  "alsoExpect": [{ "options": { "failOnUnclaimedEffects": true }, "expect": { "ok": false, "unclaimedEffects": ["step-1"] } }]
+}

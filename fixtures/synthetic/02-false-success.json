@@ -1,0 +1,8 @@
+{
+  "title": "False success: tool returned success false with no thrown error, no claims given",
+  "input": {
+    "claims": [],
+    "receipts": [{ "id": "step-0", "tool": "stripe_refund", "input": { "amount": 2000, "currency": "usdd" }, "output": { "success": false, "error": "invalid_currency" } }]
+  },
+  "expect": { "ok": false, "failedCalls": ["step-0"] }
+}

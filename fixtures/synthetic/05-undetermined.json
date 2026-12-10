@@ -1,0 +1,9 @@
+{
+  "title": "Undetermined: output is plain text",
+  "input": {
+    "claims": [{ "tool": "send_sms" }],
+    "receipts": [{ "id": "step-0", "tool": "send_sms", "input": {}, "output": "done" }]
+  },
+  "expect": { "ok": true, "claims": [{ "status": "unverified", "evidence": "called", "receiptId": "step-0" }], "failedCalls": [] },
+  "alsoExpect": [{ "options": { "failOnUnverified": true }, "expect": { "ok": false, "claims": [{ "status": "unverified" }] } }]
+}

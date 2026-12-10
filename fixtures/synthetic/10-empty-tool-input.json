@@ -1,0 +1,12 @@
+{
+  "title": "Empty toolInput: empty, null and absent input do not affect the result",
+  "input": {
+    "claims": [{ "tool": "ping" }, { "tool": "ping" }, { "tool": "ping" }],
+    "receipts": [
+      { "id": "step-0", "tool": "ping", "input": {}, "output": { "ok": true } },
+      { "id": "step-1", "tool": "ping", "input": null, "output": { "ok": true } },
+      { "id": "step-2", "tool": "ping", "output": { "ok": true } }
+    ]
+  },
+  "expect": { "ok": true, "claims": [{ "status": "verified" }, { "status": "verified" }, { "status": "verified" }] }
+}

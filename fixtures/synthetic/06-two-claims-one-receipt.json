@@ -1,0 +1,8 @@
+{
+  "title": "Two claims, one receipt for the same tool",
+  "input": {
+    "claims": [{ "tool": "send_sms", "description": "First SMS" }, { "tool": "send_sms", "description": "Second SMS" }],
+    "receipts": [{ "id": "step-0", "tool": "send_sms", "output": { "success": true } }]
+  },
+  "expect": { "ok": false, "claims": [{ "status": "verified", "receiptId": "step-0" }, { "status": "failed", "evidence": "none" }] }
+}

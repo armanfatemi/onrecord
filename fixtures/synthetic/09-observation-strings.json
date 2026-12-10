@@ -1,0 +1,18 @@
+{
+  "title": "Output is a JSON string (parsed, shows failure) and a non-JSON string (undetermined)",
+  "input": {
+    "claims": [{ "tool": "stripe_refund" }, { "tool": "send_sms" }],
+    "receipts": [
+      { "id": "step-0", "tool": "stripe_refund", "output": "{\"success\":false,\"error\":\"invalid_currency\"}" },
+      { "id": "step-1", "tool": "send_sms", "output": "Message queued {not json" }
+    ]
+  },
+  "expect": {
+    "ok": false,
+    "claims": [
+      { "status": "failed", "evidence": "called", "receiptId": "step-0", "reason": "stripe_refund responded with success: false." },
+      { "status": "unverified", "evidence": "called", "receiptId": "step-1" }
+    ],
+    "failedCalls": ["step-0"]
+  }
+}

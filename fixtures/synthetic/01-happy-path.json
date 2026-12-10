@@ -1,0 +1,8 @@
+{
+  "title": "Happy path: one tool call, clear success",
+  "input": {
+    "claims": [{ "tool": "send_sms", "description": "SMS sent" }],
+    "receipts": [{ "id": "step-0", "tool": "send_sms", "input": { "to": "+15550100" }, "output": { "success": true, "sid": "SM123" } }]
+  },
+  "expect": { "ok": true, "claims": [{ "status": "verified", "evidence": "accepted", "receiptId": "step-0" }], "failedCalls": [], "unclaimedEffects": [] }
+}

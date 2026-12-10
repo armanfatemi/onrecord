@@ -1,0 +1,6 @@
+{
+  "title": "Missing intermediateSteps, as core sees it: no receipts. (The n8n adapter owns the missing-field message.)",
+  "input": { "claims": [{ "tool": "send_sms" }], "receipts": [] },
+  "expect": { "ok": false, "claims": [{ "status": "failed", "evidence": "none" }] },
+  "alsoExpect": [{ "claims": [], "expect": { "ok": true, "claims": [] } }]
+}

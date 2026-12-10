@@ -1,0 +1,9 @@
+{
+  "title": "Ghost claim: claim for send_sms, only lookup_customer was called",
+  "input": {
+    "claims": [{ "tool": "send_sms" }],
+    "receipts": [{ "id": "step-0", "tool": "lookup_customer", "input": { "id": 7 }, "output": { "ok": true, "name": "Ada" } }],
+    "rules": [{ "tool": "lookup_customer", "effect": "read" }]
+  },
+  "expect": { "ok": false, "claims": [{ "status": "failed", "evidence": "none", "reason": "No call to send_sms was made in this run." }] }
+}

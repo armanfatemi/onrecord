@@ -1,0 +1,39 @@
+# claimcheck
+
+Checks an AI agent's claims against the record of its tool calls. Working name.
+
+- [`packages/n8n-node`](packages/n8n-node/README.md): **Verify Agent**, an n8n
+  community node placed after an AI Agent node. Start here if you use n8n.
+- [`packages/core`](packages/core): `@claimcheck/core`, the library the node is
+  built on. Claims, receipts and rules in; a verdict out. No network, no LLM, no
+  n8n dependency, no runtime dependencies.
+- [`examples/`](examples): importable n8n workflows.
+- [`fixtures/`](fixtures): agent outputs captured from n8n, and hand-written cases.
+- [`docs/assumptions.md`](docs/assumptions.md): what was checked about n8n, and how.
+- [`docs/testing.md`](docs/testing.md): what was run, and the results.
+
+## Core in ten lines
+
+```ts
+import { verify, summarize } from '@claimcheck/core';
+
+const verdict = verify({
+  claims: [{ tool: 'stripe_refund', description: 'Refund issued' }],
+  receipts: [{ id: 'step-0', tool: 'stripe_refund', output: { success: false, error: 'invalid_currency' } }],
+  requiredTools: ['stripe_refund'],
+});
+
+verdict.ok;            // false
+verdict.claims[0];     // { status: 'failed', evidence: 'called', reason: 'stripe_refund responded with success: false.', ... }
+summarize(verdict);    // one line for logs
+```
+
+## Development
+
+```bash
+npm install --ignore-scripts   # skips a slow native build that is not needed here
+npm run build
+npm run typecheck && npm run lint && npm test
+```
+
+Running the examples in a real n8n is described in `docs/testing.md`.

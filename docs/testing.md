@@ -1,0 +1,75 @@
+# What was tested, and how
+
+Last run: 2026-12-10, at the commit that adds this file.
+
+## Automated checks
+
+| Command | Result |
+| --- | --- |
+| `npm run typecheck` | clean |
+| `npm run lint` | 0 errors, 1 warning (`package.json` has no `homepage` yet; the repository URL is not decided) |
+| `npm run build` | core compiled; node compiled and bundled into one file whose only `require` is `n8n-workflow` |
+| `npm test` | core: 80 tests pass. node: 29 tests pass |
+
+The node tests include the four agent outputs captured from n8n
+(`fixtures/n8n-2.50.9/`).
+
+## M2 acceptance: example workflows in a local n8n
+
+`integration/run.mjs` does the following, with `n8n` 2.50.9 (npm) on Node.js
+24.24.0:
+
+1. Packs `packages/n8n-node` with `npm pack` and installs the tarball into a
+   fresh n8n user folder under `.n8n/nodes`, the place n8n keeps community
+   packages.
+2. Starts `integration/mock-model.mjs`, a scripted OpenAI-compatible endpoint,
+   and imports an OpenAI credential that points at it.
+3. Imports each file in `examples/` unchanged apart from the credential id,
+   runs it with `n8n execute`, and checks which of the two nodes wired to
+   Verify Agent's outputs received the item.
+
+Result:
+
+| Example | Expected | Reached | Summary written by the node |
+| --- | --- | --- | --- |
+| `stripe-false-success.json` | Not verified | Not verified | Not verified: failed calls: stripe_refund. |
+| `ghost-sms-required-tool.json` | Not verified | Not verified | Not verified: no successful call to required send_sms. |
+| `strict-structured-claims.json` | Not verified | Not verified | Not verified: 1 claim failed: No call to send_sms was made in this run; 1 claim verified. |
+| `sms-verified.json` | Verified | Verified | Verified: nothing failed. |
+
+To repeat it, with `n8n` and Node.js 24 on `PATH`:
+
+```bash
+npm run build && node integration/run.mjs
+```
+
+### What this does and does not show
+
+Real: n8n, the AI Agent node (3.1) with Return Intermediate Steps, the Code
+Tool nodes, the Structured Output Parser, the installed Verify Agent node and
+its routing.
+
+Not real: the chat model. Its replies are scripted, so these runs say nothing
+about how often a real model produces a ghost action or follows the
+instruction to list its tools.
+
+Not tested:
+
+- The node's settings panel in the n8n editor. The node was only run from the
+  command line, with parameters set in workflow JSON.
+- Installing through Settings > Community Nodes (the package is not published).
+- n8n 3.x, and any n8n older than 2.50.9.
+- AI Agent node versions 2.x, MCP Client Tool, Call n8n Workflow Tool, and
+  nodes used directly as tools. Their shapes in `docs/assumptions.md` come from
+  reading n8n's source.
+- Tools that throw, and human-review denials (`errored`, `hitlDenied`): handled
+  from source reading and unit-tested with hand-written steps only.
+- The CI workflow has never run.
+
+### A bug the real run found
+
+The first real run sent the Stripe false success to **Verified**. n8n's Code
+Tool returns `[{"response":"{\"success\":false,...}"}]`: the tool's JSON sits
+as text inside a `response` field, inside a one-item list. The adapter now
+unwraps both layers (`unwrap` in `adapter.ts`), and the captured output is a
+test fixture.

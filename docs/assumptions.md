@@ -6,8 +6,9 @@ not reachable from the build environment. Docs were read from a clone of
 (commit `2bb8d4c`), and n8n behaviour from the compiled `dist/` of npm tarballs
 (`n8n@2.50.9`, `@n8n/n8n-nodes-langchain@2.50.9` and `3.5.6`,
 `n8n-workflow@2.50.8`, `@n8n/node-cli@1.5.5`, `@n8n/scan-community-package@1.6.1`).
-**Nothing was executed.** Every shape below comes from reading source, not from a
-real Agent run. Item 2 stays open until a real execution is captured.
+Items 1 and 3 to 6 come from reading docs and source. Item 2 was afterwards
+checked against real executions for the current Agent version; what is still
+unexecuted is listed under "Not tested" in `docs/testing.md`.
 
 ## 1. Scaffold, build, naming — confirmed, with gaps
 
@@ -26,7 +27,20 @@ real Agent run. Item 2 stays open until a real execution is captured.
   `n8n-workflow: "*"`, and no `dependencies`.
 - Not confirmed: whether `n8n-node dev` resolves hoisted workspace dependencies.
 
-## 2. Shape of `intermediateSteps` — read from source, NOT yet captured
+## 2. Shape of `intermediateSteps` — captured for Agent 3.1, rest from source
+
+**Captured 2026-12-10** from n8n 2.50.9, AI Agent 3.1, with Code Tool nodes and
+a scripted chat model (see `docs/testing.md`, files in `fixtures/n8n-2.50.9/`).
+The capture matched the source reading below and added three facts:
+
+- The Code Tool's result arrives as `'[{"response":"<the tool's text>"}]'`, so
+  JSON returned by the tool is a string inside `response`.
+- With the option on and no tool calls, `intermediateSteps` is `[]`. With the
+  option off the field is absent (from source).
+- The structured-output tool the agent uses for its final answer
+  (`format_final_json_response`) does not appear in `intermediateSteps`.
+
+From source:
 
 Option: `options.returnIntermediateSteps` on the AI Agent node.
 
@@ -53,9 +67,9 @@ Agent typeVersion 2.x differs: LangChain steps without `type`/`errored`;
 `observation` is the tool's raw return and can be missing in streaming mode.
 Version 1 is removed in n8n 3.0.
 
-**Effect on design:** none on core. The adapter must unwrap the array (core's
-heuristics look at objects), map `errored` to `Receipt.error`, and treat `'""'`
-as undetermined.
+**Effect on design:** none on core. The adapter unwraps the one-item list and
+the `response` wrapper, maps `errored` to `Receipt.error`, and leaves `'""'`
+undetermined.
 
 ## 3. Two named outputs — confirmed
 

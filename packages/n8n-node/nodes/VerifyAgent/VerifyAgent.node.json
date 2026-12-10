@@ -1,0 +1,11 @@
+{
+	"node": "n8n-nodes-claimcheck.verifyAgent",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["AI"],
+	"subcategories": {
+		"AI": ["Miscellaneous", "Root Nodes"]
+	},
+	"alias": ["verify", "agent", "claim", "receipt", "hallucination", "guardrail"],
+	"resources": {}
+}

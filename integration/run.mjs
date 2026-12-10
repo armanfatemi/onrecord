@@ -17,7 +17,7 @@ const EXPECTED = {
 };
 
 const root = resolve(import.meta.dirname, '..');
-const work = mkdtempSync(join(tmpdir(), 'claimcheck-n8n-'));
+const work = mkdtempSync(join(tmpdir(), 'onrecord-n8n-'));
 const env = {
 	...process.env,
 	N8N_USER_FOLDER: work,
@@ -71,7 +71,7 @@ try {
 		const ran = (name) => (result.runData[name]?.[0]?.data?.main?.[0]?.length ?? 0) > 0;
 		const reached = ['Verified', 'Not verified'].filter(ran).join(' + ') || 'neither output';
 		const verifyRun = result.runData['Verify Agent']?.[0]?.data?.main ?? [];
-		const summary = verifyRun.flat()[0]?.json?.claimcheck?.summary ?? result.error?.message ?? '(no summary)';
+		const summary = verifyRun.flat()[0]?.json?.onrecord?.summary ?? result.error?.message ?? '(no summary)';
 		const pass = reached === EXPECTED[file];
 		if (!pass) failures++;
 		process.stdout.write(`${pass ? 'PASS' : 'FAIL'}  ${file}\n      expected: ${EXPECTED[file]}   reached: ${reached}\n      ${summary}\n`);

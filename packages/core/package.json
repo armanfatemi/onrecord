@@ -1,5 +1,5 @@
 {
-  "name": "@claimcheck/core",
+  "name": "@onrecord/core",
   "version": "0.1.0",
   "description": "Check an AI agent's claimed actions against tool-call receipts. Deterministic, no network, no LLM.",
   "license": "MIT",

@@ -1,4 +1,4 @@
-# n8n-nodes-claimcheck
+# n8n-nodes-onrecord
 
 **Verify Agent**: an n8n node that checks what an AI Agent actually did.
 
@@ -15,8 +15,6 @@ calls, and routes each item to **Verified** or **Not verified**. It makes no
 network calls and uses no LLM. It does not judge whether the action was the
 right one, only whether it happened and whether the tool reported success.
 
-> The name `claimcheck` is a working name and may change before release.
-
 ## Install
 
 Self-hosted n8n only. The package is **not on npm yet** and is not a verified
@@ -25,7 +23,7 @@ community node, so it cannot be installed on n8n Cloud.
 Until it is published, install from source:
 
 ```bash
-git clone <this repository> && cd claimcheck
+git clone <this repository> && cd onrecord
 npm install --ignore-scripts
 npm run build
 cd packages/n8n-node && npm pack
@@ -35,7 +33,7 @@ Then, in your n8n user folder (usually `~/.n8n`):
 
 ```bash
 mkdir -p ~/.n8n/nodes && cd ~/.n8n/nodes
-npm install --ignore-scripts /path/to/n8n-nodes-claimcheck-0.1.0.tgz
+npm install --ignore-scripts /path/to/n8n-nodes-onrecord-0.1.0.tgz
 ```
 
 Restart n8n. Once the package is published, it installs from **Settings >
@@ -61,7 +59,7 @@ With no further settings this catches every tool call that failed or that
 returned a refusal. With Required Tools it also catches an agent that skipped
 the tool.
 
-Every item gets a `claimcheck` field:
+Every item gets a `onrecord` field:
 
 ```json
 {

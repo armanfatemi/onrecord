@@ -1,6 +1,6 @@
 # Synthetic fixtures
 
-Hand-written cases for section 7 of the brief, expressed as `@claimcheck/core`
+Hand-written cases for section 7 of the brief, expressed as `@onrecord/core`
 input (`claims`, `receipts`, `rules`, `requiredTools`, `options`) plus the
 expected parts of the verdict. They are **not** captured from n8n. Captured
 executions belong in `fixtures/` next to this folder, unmodified.

@@ -1,10 +1,10 @@
-# claimcheck
+# onrecord
 
-Checks an AI agent's claims against the record of its tool calls. Working name.
+Checks an AI agent's claims against the record of its tool calls.
 
 - [`packages/n8n-node`](packages/n8n-node/README.md): **Verify Agent**, an n8n
   community node placed after an AI Agent node. Start here if you use n8n.
-- [`packages/core`](packages/core): `@claimcheck/core`, the library the node is
+- [`packages/core`](packages/core): `@onrecord/core`, the library the node is
   built on. Claims, receipts and rules in; a verdict out. No network, no LLM, no
   n8n dependency, no runtime dependencies.
 - [`examples/`](examples): importable n8n workflows.
@@ -15,7 +15,7 @@ Checks an AI agent's claims against the record of its tool calls. Working name.
 ## Core in ten lines
 
 ```ts
-import { verify, summarize } from '@claimcheck/core';
+import { verify, summarize } from '@onrecord/core';
 
 const verdict = verify({
   claims: [{ tool: 'stripe_refund', description: 'Refund issued' }],

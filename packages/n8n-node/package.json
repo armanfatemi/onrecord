@@ -1,5 +1,5 @@
 {
-	"name": "n8n-nodes-claimcheck",
+	"name": "n8n-nodes-onrecord",
 	"version": "0.1.0",
 	"description": "n8n node that checks an AI Agent's tool calls: did the action it reports actually happen, and did it succeed?",
 	"license": "MIT",
@@ -34,7 +34,7 @@
 		]
 	},
 	"devDependencies": {
-		"@claimcheck/core": "*",
+		"@onrecord/core": "*",
 		"@n8n/node-cli": "1.5.5",
 		"esbuild": "^0.25.0",
 		"eslint": "9.32.0",

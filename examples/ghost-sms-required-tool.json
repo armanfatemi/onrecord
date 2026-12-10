@@ -100,7 +100,7 @@
       },
       "id": "b1000000-0000-4000-8000-000000000006",
       "name": "Verify Agent",
-      "type": "n8n-nodes-claimcheck.verifyAgent",
+      "type": "n8n-nodes-onrecord.verifyAgent",
       "typeVersion": 1,
       "position": [
         800,

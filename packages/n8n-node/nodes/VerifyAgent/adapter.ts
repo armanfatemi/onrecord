@@ -2,8 +2,8 @@
  * Turns the data an n8n AI Agent node emits into input for the core library.
  * Plain data in, plain data out: this file must not import from n8n.
  */
-import { getPath, parseOutput, summarize, verify } from '@claimcheck/core';
-import type { Claim, Receipt, SuccessRule, ToolRule, Verdict } from '@claimcheck/core';
+import { getPath, parseOutput, summarize, verify } from '@onrecord/core';
+import type { Claim, Receipt, SuccessRule, ToolRule, Verdict } from '@onrecord/core';
 
 export type CheckConfig = {
 	stepsField: string;

@@ -1,5 +1,5 @@
 {
-  "name": "claimcheck-monorepo",
+  "name": "onrecord-monorepo",
   "private": true,
   "license": "MIT",
   "workspaces": ["packages/*"],

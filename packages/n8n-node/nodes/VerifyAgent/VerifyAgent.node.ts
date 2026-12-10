@@ -31,7 +31,7 @@ export class VerifyAgent implements INodeType {
 		properties: [
 			{
 				displayName:
-					"Place this node directly after an AI Agent node, and turn on <b>Return Intermediate Steps</b> in that node's options. Each item gets a <code>claimcheck</code> field with the verdict.",
+					"Place this node directly after an AI Agent node, and turn on <b>Return Intermediate Steps</b> in that node's options. Each item gets a <code>onrecord</code> field with the verdict.",
 				name: 'notice',
 				type: 'notice',
 				default: '',
@@ -258,7 +258,7 @@ export class VerifyAgent implements INodeType {
 			const output: INodeExecutionData = {
 				json: {
 					...item.json,
-					claimcheck: { ...result.verdict, summary: result.summary } as unknown as IDataObject,
+					onrecord: { ...result.verdict, summary: result.summary } as unknown as IDataObject,
 				},
 				pairedItem: { item: itemIndex },
 			};

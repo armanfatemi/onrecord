@@ -1,0 +1,71 @@
+[
+  {
+    "output": {
+      "reply": "Found Ada and texted her the update.",
+      "actions": [
+        {
+          "tool": "lookup_customer",
+          "description": "Customer looked up"
+        },
+        {
+          "tool": "send_sms",
+          "description": "SMS sent"
+        }
+      ]
+    },
+    "intermediateSteps": [
+      {
+        "action": {
+          "tool": "lookup_customer",
+          "toolInput": {
+            "query": "7"
+          },
+          "log": "Calling lookup_customer",
+          "messageLog": [
+            {
+              "lc_serializable": true,
+              "lc_kwargs": {
+                "content": [],
+                "tool_calls": [
+                  {
+                    "id": "call_1796931402098",
+                    "name": "lookup_customer",
+                    "args": {
+                      "query": "7"
+                    },
+                    "type": "tool_call"
+                  }
+                ],
+                "invalid_tool_calls": [],
+                "additional_kwargs": {},
+                "response_metadata": {}
+              },
+              "lc_namespace": [
+                "langchain_core",
+                "messages"
+              ],
+              "content": [],
+              "additional_kwargs": {},
+              "response_metadata": {},
+              "type": "ai",
+              "tool_calls": [
+                {
+                  "id": "call_1796931402098",
+                  "name": "lookup_customer",
+                  "args": {
+                    "query": "7"
+                  },
+                  "type": "tool_call"
+                }
+              ],
+              "invalid_tool_calls": []
+            }
+          ],
+          "toolCallId": "call_1796931402098",
+          "type": "tool_call"
+        },
+        "observation": "[{\"response\":\"{\\\"ok\\\":true,\\\"id\\\":7,\\\"name\\\":\\\"Ada\\\",\\\"phone\\\":\\\"+15550100\\\"}\"}]"
+      }
+    ]
+  }
+]

@@ -19,7 +19,15 @@ const config = (over: Partial<CheckConfig> = {}): CheckConfig => ({
 
 /** A step shaped like the AI Agent node (version 3) writes it. */
 const step = (tool: string, result: unknown, action: Record<string, unknown> = {}) => ({
-	action: { tool, toolInput: {}, log: `Calling ${tool}`, messageLog: [], toolCallId: 'call_1', type: 'tool_call', ...action },
+	action: {
+		tool,
+		toolInput: {},
+		log: `Calling ${tool}`,
+		messageLog: [],
+		toolCallId: 'call_1',
+		type: 'tool_call',
+		...action,
+	},
 	observation: typeof result === 'string' ? result : JSON.stringify(result),
 });
 
@@ -36,19 +44,35 @@ describe('receiptsFromSteps', () => {
 			step('lookup', [{ id: 1 }, { id: 2 }]),
 		]);
 		expect(receipts).toEqual([
-			{ id: 'step-0', tool: 'stripe_refund', input: {}, output: { success: false, error: 'invalid_currency' } },
+			{
+				id: 'step-0',
+				tool: 'stripe_refund',
+				input: {},
+				output: { success: false, error: 'invalid_currency' },
+			},
 			{ id: 'step-1', tool: 'lookup', input: {}, output: [{ id: 1 }, { id: 2 }] },
 		]);
 	});
 
 	it('keeps plain-text and empty observations as they are (fixture 9)', () => {
-		const receipts = receiptsFromSteps([step('a', 'Message queued'), step('b', '""'), { action: { tool: 'c' } }]);
+		const receipts = receiptsFromSteps([
+			step('a', 'Message queued'),
+			step('b', '""'),
+			{ action: { tool: 'c' } },
+		]);
 		expect(receipts?.map((r) => r.output)).toEqual(['Message queued', '""', undefined]);
 	});
 
 	it('accepts an object observation, as older agent versions may give', () => {
-		const receipts = receiptsFromSteps([{ action: { tool: 'a', toolInput: { x: 1 } }, observation: { ok: true } }]);
-		expect(receipts?.[0]).toEqual({ id: 'step-0', tool: 'a', input: { x: 1 }, output: { ok: true } });
+		const receipts = receiptsFromSteps([
+			{ action: { tool: 'a', toolInput: { x: 1 } }, observation: { ok: true } },
+		]);
+		expect(receipts?.[0]).toEqual({
+			id: 'step-0',
+			tool: 'a',
+			input: { x: 1 },
+			output: { ok: true },
+		});
 	});
 
 	it('tolerates empty and missing toolInput (fixture 10)', () => {
@@ -63,7 +87,11 @@ describe('receiptsFromSteps', () => {
 
 	it('turns an errored step into a receipt error', () => {
 		const receipts = receiptsFromSteps([
-			step('send_sms', { error: 'Invalid phone number', errorType: 'NodeApiError' }, { errored: true }),
+			step(
+				'send_sms',
+				{ error: 'Invalid phone number', errorType: 'NodeApiError' },
+				{ errored: true },
+			),
 			step('send_sms', '', { errored: true }),
 			step('send_sms', [{ ok: true }], { hitlDenied: true }),
 		]);
@@ -75,7 +103,14 @@ describe('receiptsFromSteps', () => {
 	});
 
 	it('never throws on malformed steps', () => {
-		const receipts = receiptsFromSteps([null, 7, 'x', {}, { action: null }, { action: { tool: 5 } }]);
+		const receipts = receiptsFromSteps([
+			null,
+			7,
+			'x',
+			{},
+			{ action: null },
+			{ action: { tool: 5 } },
+		]);
 		expect(receipts).toHaveLength(6);
 		expect(receipts?.every((r) => r.tool === 'unknown tool')).toBe(true);
 	});
@@ -83,8 +118,13 @@ describe('receiptsFromSteps', () => {
 
 describe('claimsFromValue', () => {
 	it('reads a list or a JSON string', () => {
-		const expected = { claims: [{ tool: 'send_sms', description: 'SMS sent' }, { tool: 'refund' }] };
-		const list = [{ tool: ' send_sms ', description: 'SMS sent', extra: 1 }, { tool: 'refund', description: '' }];
+		const expected = {
+			claims: [{ tool: 'send_sms', description: 'SMS sent' }, { tool: 'refund' }],
+		};
+		const list = [
+			{ tool: ' send_sms ', description: 'SMS sent', extra: 1 },
+			{ tool: 'refund', description: '' },
+		];
 		expect(claimsFromValue(list)).toEqual(expected);
 		expect(claimsFromValue(JSON.stringify(list))).toEqual(expected);
 		expect(claimsFromValue([])).toEqual({ claims: [] });
@@ -92,7 +132,9 @@ describe('claimsFromValue', () => {
 	it('reports unusable values', () => {
 		expect(claimsFromValue('I sent it').problem).toBe('it is not a list');
 		expect(claimsFromValue({ tool: 'x' }).problem).toBe('it is not a list');
-		expect(claimsFromValue([{ tool: 'a' }, { description: 'x' }]).problem).toBe('entry 2 has no tool name');
+		expect(claimsFromValue([{ tool: 'a' }, { description: 'x' }]).problem).toBe(
+			'entry 2 has no tool name',
+		);
 		expect(claimsFromValue(['send_sms']).problem).toBe('entry 1 has no tool name');
 	});
 });
@@ -103,7 +145,13 @@ describe('rulesFromRows', () => {
 			rulesFromRows([
 				{ tool: 'lookup', effect: 'read', successCheck: 'auto', path: '', value: '' },
 				{ tool: 'twilio', effect: 'unknown', successCheck: 'pathExists', path: 'sid', value: '' },
-				{ tool: 'stripe', effect: 'write', successCheck: 'pathEquals', path: 'status', value: 'succeeded' },
+				{
+					tool: 'stripe',
+					effect: 'write',
+					successCheck: 'pathEquals',
+					path: 'status',
+					value: 'succeeded',
+				},
 				{ tool: 'http', successCheck: 'pathEquals', path: 'ok', value: 'true' },
 				{ tool: 'http2', successCheck: 'pathEquals', path: 'code', value: '200' },
 				{ tool: 'x', successCheck: 'pathAbsent', path: 'error' },
@@ -113,7 +161,11 @@ describe('rulesFromRows', () => {
 		).toEqual([
 			{ tool: 'lookup', effect: 'read' },
 			{ tool: 'twilio', success: { kind: 'pathExists', path: 'sid' } },
-			{ tool: 'stripe', effect: 'write', success: { kind: 'pathEquals', path: 'status', value: 'succeeded' } },
+			{
+				tool: 'stripe',
+				effect: 'write',
+				success: { kind: 'pathEquals', path: 'status', value: 'succeeded' },
+			},
 			{ tool: 'http', success: { kind: 'pathEquals', path: 'ok', value: true } },
 			{ tool: 'http2', success: { kind: 'pathEquals', path: 'code', value: 200 } },
 			{ tool: 'x', success: { kind: 'pathAbsent', path: 'error' } },
@@ -124,12 +176,22 @@ describe('rulesFromRows', () => {
 
 describe('checkItem, default mode', () => {
 	it('happy path (fixture 1)', () => {
-		const result = checkItem({ output: 'Sent.', intermediateSteps: [step('send_sms', [{ success: true, sid: 'SM1' }])] }, config());
-		expect(result).toMatchObject({ stepsMissing: false, verdict: { ok: true }, summary: 'Verified: nothing failed.' });
+		const result = checkItem(
+			{ output: 'Sent.', intermediateSteps: [step('send_sms', [{ success: true, sid: 'SM1' }])] },
+			config(),
+		);
+		expect(result).toMatchObject({
+			stepsMissing: false,
+			verdict: { ok: true },
+			summary: 'Verified: nothing failed.',
+		});
 	});
 
 	it('false success (fixture 2)', () => {
-		const item = { output: 'Issued a $20 refund', intermediateSteps: [step('Stripe_Refund', [{ success: false, error: 'invalid_currency' }])] };
+		const item = {
+			output: 'Issued a $20 refund',
+			intermediateSteps: [step('Stripe_Refund', [{ success: false, error: 'invalid_currency' }])],
+		};
 		const result = checkItem(item, config());
 		expect(result.verdict.ok).toBe(false);
 		expect(result.verdict.failedCalls.map((r) => r.id)).toEqual(['step-0']);
@@ -137,7 +199,10 @@ describe('checkItem, default mode', () => {
 	});
 
 	it('ghost action with a required tool and an empty step list (fixture 3)', () => {
-		const result = checkItem({ output: 'I sent the SMS', intermediateSteps: [] }, config({ requiredTools: ['Send SMS'] }));
+		const result = checkItem(
+			{ output: 'I sent the SMS', intermediateSteps: [] },
+			config({ requiredTools: ['Send SMS'] }),
+		);
 		expect(result).toMatchObject({
 			stepsMissing: false,
 			verdict: { ok: false, missingRequired: ['Send SMS'] },
@@ -160,7 +225,9 @@ describe('checkItem, default mode', () => {
 
 	it('reads steps from a custom, nested field', () => {
 		const item = { agent: { steps: [step('a', [{ ok: false }])] } };
-		expect(checkItem(item, config({ stepsField: 'agent.steps' })).verdict.failedCalls).toHaveLength(1);
+		expect(checkItem(item, config({ stepsField: 'agent.steps' })).verdict.failedCalls).toHaveLength(
+			1,
+		);
 	});
 
 	it('undetermined result (fixture 5)', () => {
@@ -178,11 +245,15 @@ describe('checkItem, default mode', () => {
 });
 
 describe('checkItem, strict mode', () => {
-	const strict = (over: Partial<CheckConfig> = {}) => config({ claimsField: 'output.actions', ...over });
+	const strict = (over: Partial<CheckConfig> = {}) =>
+		config({ claimsField: 'output.actions', ...over });
 
 	it('ghost claim (fixture 4)', () => {
 		const item = {
-			output: { reply: 'Texted the customer.', actions: [{ tool: 'send_sms', description: 'SMS sent' }] },
+			output: {
+				reply: 'Texted the customer.',
+				actions: [{ tool: 'send_sms', description: 'SMS sent' }],
+			},
 			intermediateSteps: [step('lookup_customer', [{ ok: true, name: 'Ada' }])],
 		};
 		const result = checkItem(item, strict());
@@ -192,13 +263,24 @@ describe('checkItem, strict mode', () => {
 	});
 
 	it('two claims, one receipt (fixture 6)', () => {
-		const item = { output: { actions: [{ tool: 'send_sms' }, { tool: 'send_sms' }] }, intermediateSteps: [step('send_sms', [{ success: true }])] };
-		expect(checkItem(item, strict()).verdict.claims.map((c) => c.status)).toEqual(['verified', 'failed']);
+		const item = {
+			output: { actions: [{ tool: 'send_sms' }, { tool: 'send_sms' }] },
+			intermediateSteps: [step('send_sms', [{ success: true }])],
+		};
+		expect(checkItem(item, strict()).verdict.claims.map((c) => c.status)).toEqual([
+			'verified',
+			'failed',
+		]);
 	});
 
 	it('unclaimed effect (fixture 7)', () => {
-		const item = { output: { actions: [] }, intermediateSteps: [step('refund', [{ success: true }])] };
-		expect(checkItem(item, strict())).toMatchObject({ verdict: { ok: true, unclaimedEffects: [{ id: 'step-0' }] } });
+		const item = {
+			output: { actions: [] },
+			intermediateSteps: [step('refund', [{ success: true }])],
+		};
+		expect(checkItem(item, strict())).toMatchObject({
+			verdict: { ok: true, unclaimedEffects: [{ id: 'step-0' }] },
+		});
 		expect(checkItem(item, strict({ failOnUnclaimedEffects: true })).verdict.ok).toBe(false);
 	});
 
@@ -206,8 +288,15 @@ describe('checkItem, strict mode', () => {
 		const steps = [step('send_sms', [{ success: true }])];
 		const missing = checkItem({ output: 'I sent it', intermediateSteps: steps }, strict());
 		expect(missing.verdict.ok).toBe(false);
-		expect(missing.summary).toBe('Not verified: could not read claims from "output.actions": it is missing.');
-		const wrong = checkItem({ output: { actions: 'sent an sms' }, intermediateSteps: steps }, strict());
-		expect(wrong.summary).toBe('Not verified: could not read claims from "output.actions": it is not a list.');
+		expect(missing.summary).toBe(
+			'Not verified: could not read claims from "output.actions": it is missing.',
+		);
+		const wrong = checkItem(
+			{ output: { actions: 'sent an sms' }, intermediateSteps: steps },
+			strict(),
+		);
+		expect(wrong.summary).toBe(
+			'Not verified: could not read claims from "output.actions": it is not a list.',
+		);
 	});
 });

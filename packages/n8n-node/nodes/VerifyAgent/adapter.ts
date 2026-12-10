@@ -43,12 +43,33 @@ function errorText(observation: unknown, fallback: string): string {
 }
 
 /**
+ * Peels off the packaging n8n puts around a tool result, so rules and
+ * heuristics see the result itself:
+ * - a JSON string is parsed;
+ * - a list with exactly one item becomes that item;
+ * - an object whose only field is `response` (what the Code Tool and other
+ *   text-returning tools produce) becomes the value of that field.
+ * Longer lists, empty lists and plain text are kept as they are.
+ */
+export function unwrap(observation: unknown): unknown {
+	let output = parseOutput(observation);
+	for (let depth = 0; depth < 4; depth++) {
+		if (Array.isArray(output) && output.length === 1) {
+			output = output[0];
+		} else if (isObject(output) && Object.keys(output).length === 1 && 'response' in output) {
+			output = parseOutput(output.response);
+		} else {
+			break;
+		}
+	}
+	return output;
+}
+
+/**
  * Maps the agent's intermediate steps to receipts, ids `step-<index>`.
  *
  * The current AI Agent node writes each tool result as a JSON string holding
- * the list of items the tool returned. A list with one item is unwrapped, so
- * rules and heuristics see the item itself. Longer or empty lists are kept.
- * Returns undefined when `steps` is not a list.
+ * the list of items the tool returned; see `unwrap`. Returns undefined when `steps` is not a list.
  */
 export function receiptsFromSteps(steps: unknown): Receipt[] | undefined {
 	if (!Array.isArray(steps)) return undefined;
@@ -57,8 +78,7 @@ export function receiptsFromSteps(steps: unknown): Receipt[] | undefined {
 		const receipt: Receipt = { id: `step-${index}`, tool: text(action.tool) || 'unknown tool' };
 		if (action.toolInput !== undefined) receipt.input = action.toolInput;
 
-		let output = parseOutput(isObject(step) ? step.observation : undefined);
-		if (Array.isArray(output) && output.length === 1) output = output[0];
+		const output = unwrap(isObject(step) ? step.observation : undefined);
 		if (output !== undefined) receipt.output = output;
 
 		if (action.hitlDenied === true) {

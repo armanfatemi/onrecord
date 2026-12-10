@@ -109,7 +109,6 @@ function applyHeuristics(tool: string, data: Record<string, unknown>): Evaluatio
     outcome: 'failure',
     reason: sentence(`${tool} responded with ${what}`),
   });
-  
   if (data['success'] === false) return fail('success: false');
   if (data['ok'] === false) return fail('ok: false');
   if (!isEmpty(data['error'])) return fail(`an error: ${show(data['error'])}`);

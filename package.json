@@ -2,7 +2,21 @@
   "name": "onrecord-monorepo",
   "private": true,
   "license": "MIT",
-  "workspaces": ["packages/*"],
+  "author": {
+    "name": "Arman Fatemi",
+    "email": "armanfatemi@users.noreply.github.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/armanfatemi/onrecord.git"
+  },
+  "homepage": "https://github.com/armanfatemi/onrecord#readme",
+  "bugs": {
+    "url": "https://github.com/armanfatemi/onrecord/issues"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",

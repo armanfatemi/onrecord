@@ -7,7 +7,7 @@ Last run: 2026-12-10, at the commit that adds this file.
 | Command | Result |
 | --- | --- |
 | `npm run typecheck` | clean |
-| `npm run lint` | 0 errors, 1 warning (`package.json` has no `homepage` yet; the repository URL is not decided) |
+| `npm run lint` | clean |
 | `npm run build` | core compiled; node compiled and bundled into one file whose only `require` is `n8n-workflow` |
 | `npm test` | core: 80 tests pass. node: 29 tests pass |
 

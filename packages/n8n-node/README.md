@@ -23,7 +23,7 @@ community node, so it cannot be installed on n8n Cloud.
 Until it is published, install from source:
 
 ```bash
-git clone <this repository> && cd onrecord
+git clone https://github.com/armanfatemi/onrecord.git && cd onrecord
 npm install --ignore-scripts
 npm run build
 cd packages/n8n-node && npm pack

@@ -3,6 +3,7 @@ export type Receipt = {
   /** Stable within a run. */
   id: string;
   tool: string;
+  /** The arguments of the call. May be a JSON string. */
   input?: unknown;
   output?: unknown;
   error?: string;
@@ -14,6 +15,11 @@ export type Claim = {
   tool: string;
   /** Human-readable, e.g. "Refund issued". */
   description?: string;
+  /**
+   * The arguments the agent says it used. A call supports the claim only if its
+   * input contains all of them.
+   */
+  input?: Record<string, unknown>;
   /** Optional explicit link to a receipt. */
   receiptId?: string;
 };
@@ -51,6 +57,7 @@ export type ClaimResult = {
   claim: Claim;
   status: ClaimStatus;
   evidence: EvidenceLevel;
+  /** The call the claim was checked against. */
   receiptId?: string;
   /** Plain language, shown to the user. */
   reason: string;
@@ -64,6 +71,13 @@ export type VerifyOptions = {
   failOnUnverified?: boolean;
   /** Fail the verdict when `unclaimedEffects` is non-empty. */
   failOnUnclaimedEffects?: boolean;
+  /** Fail the verdict when `repeatedCalls` is non-empty. */
+  failOnRepeatedCalls?: boolean;
+  /**
+   * Top-level argument names the receipts may leave out. A claimed argument
+   * with such a name that is absent from a call makes the claim unverified, not failed.
+   */
+  unrecordedArguments?: string[];
 };
 
 export type VerifyInput = {
@@ -83,6 +97,11 @@ export type Verdict = {
   undeterminedCalls: Receipt[];
   /** Successful calls to write tools that no claim accounts for. */
   unclaimedEffects: Receipt[];
+  /**
+   * Calls to write tools with the same input as an earlier call that did not
+   * fail. Calls without a recorded input are not included.
+   */
+  repeatedCalls: Receipt[];
   /** Required tools that were never called, or whose every call failed. */
   missingRequired: string[];
   /** Required tools that were called, but with no call known to have succeeded. */

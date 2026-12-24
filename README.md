@@ -1,44 +1,63 @@
 # onrecord
 
-Checks an AI agent's claims against the record of its tool calls.
-
-- [`packages/n8n-node`](packages/n8n-node/README.md): **Verify Agent**, an n8n
-  community node placed after an AI Agent node. Start here if you use n8n.
-- [`packages/core`](packages/core): `@onrecord/core`, the library the node is
-  built on. Claims, receipts and rules in; a verdict out. No network, no LLM, no
-  n8n dependency, no runtime dependencies.
-- [`packages/cli`](packages/cli/README.md): `onrecord check`, which checks
-  recorded runs and saved agent transcripts from the command line or in CI.
-- [`examples/`](examples): importable n8n workflows.
-- [`fixtures/`](fixtures): agent outputs captured from n8n, and hand-written cases.
-- [`docs/assumptions.md`](docs/assumptions.md): what was checked about n8n, and how.
-- [`docs/adapters.md`](docs/adapters.md): get receipts from OpenAI, Anthropic, Vercel
-  AI SDK and LangChain messages, or OpenTelemetry traces, in one call.
-- [`docs/confirm.md`](docs/confirm.md): read results back with your own probes, to
-  catch a tool that says it succeeded but did nothing.
-- [`docs/testing.md`](docs/testing.md): what was run, and the results.
-
-## Core in ten lines
+AI agents say "refund issued" when the refund failed, or when they never called
+the tool. onrecord compares what an agent claims with the record of its tool
+calls, and says which claims hold. It is for people who let agents take real
+actions: send messages, move money, change records.
 
 ```ts
-import { verify, summarize } from '@onrecord/core';
+import { verify } from '@onrecord/core';
 
 const verdict = verify({
-  claims: [{ tool: 'stripe_refund', description: 'Refund issued' }],
-  receipts: [{ id: 'step-0', tool: 'stripe_refund', output: { success: false, error: 'invalid_currency' } }],
-  requiredTools: ['stripe_refund'],
+  // What the agent says it did
+  claims: [
+    { tool: 'stripe_refund', description: 'Refund issued' },
+    { tool: 'send_sms', description: 'Customer told by SMS' },
+  ],
+  // What its tool calls returned
+  receipts: [{ id: 'call-1', tool: 'stripe_refund', output: { success: false, error: 'invalid_currency' } }],
 });
 
-verdict.ok;            // false
-verdict.claims[0];     // { status: 'failed', evidence: 'called', reason: 'stripe_refund responded with success: false.', ... }
-summarize(verdict);    // one line for logs
+console.log(verdict.ok);
+for (const claim of verdict.claims) console.log(`${claim.status}: ${claim.reason}`);
 ```
 
-## Development
-
-```bash
-npm install --ignore-scripts   # skips a slow native build that is not needed here
-npm run check                  # build, then typecheck, lint and tests in parallel
+```text
+false
+failed: stripe_refund responded with success: false.
+failed: No call to send_sms was made in this run.
 ```
 
-Running the examples in a real n8n is described in `docs/testing.md`.
+The check is a plain comparison: no LLM and no network calls.
+
+## Where to start
+
+Nothing here is on npm yet. Each package README says how to install from source.
+
+| You | Go to |
+| --- | --- |
+| use n8n | [Verify Agent](packages/n8n-node/README.md), a node placed after an AI Agent node, and the workflows in [`examples/`](examples) |
+| write TypeScript | [`@onrecord/core`](packages/core/README.md), the library, with [adapters](docs/adapters.md) for OpenAI, Anthropic, Vercel AI SDK and LangChain messages |
+| want to check runs in CI | [`@onrecord/cli`](packages/cli/README.md), which checks recorded runs and saved transcripts and sets an exit code |
+| have OpenTelemetry traces | [Reading traces](docs/adapters.md#opentelemetry-traces) with `@onrecord/core/adapters` |
+
+## Limits
+
+- **It trusts the tool's answer.** A tool that says `success: true` and did
+  nothing passes, unless you [read the result back](docs/confirm.md) yourself.
+- **It does not read prose.** Claims are a list you supply, for example from the
+  agent's structured output. Without one it can still report failed calls and
+  required tools that were never called.
+- **It does not judge the action.** A refund of the wrong amount, reported
+  truthfully, is a true claim.
+- **Many tools answer without a clear success or failure.** Those calls are
+  reported as unknown, which does not fail a run unless you ask for that. A rule
+  per tool settles them.
+- **It is young.** Version 0.1.0, API may change. [`docs/testing.md`](docs/testing.md)
+  and [`docs/adapters.md`](docs/adapters.md#what-was-checked) say what was tried
+  against real software and what was not.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems as described in
+[SECURITY.md](SECURITY.md). Licence: [MIT](LICENSE).

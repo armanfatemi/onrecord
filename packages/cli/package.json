@@ -16,13 +16,21 @@
   "bugs": {
     "url": "https://github.com/armanfatemi/onrecord/issues"
   },
+  "keywords": [
+    "ai-agent",
+    "llm",
+    "tool-calls",
+    "verification",
+    "ci"
+  ],
   "type": "module",
   "bin": {
     "onrecord": "bin/onrecord.js"
   },
   "files": [
     "bin",
-    "dist"
+    "dist",
+    "src"
   ],
   "engines": {
     "node": ">=20"

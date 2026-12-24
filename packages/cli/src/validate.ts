@@ -40,7 +40,7 @@ function list(value: unknown, where: string): asserts value is unknown[] {
 export const isToolName = (value: unknown): value is string =>
   typeof value === 'string' && normalizeToolName(value) !== '';
 
-/** Core reads a path without any key as "the whole value", which always exists. */
+/** A path without any key names no field, so core could not check it. */
 export const isPath = (value: unknown): value is string => typeof value === 'string' && /[^.\s]/.test(value);
 
 const toolName = (value: unknown, where: string): void => check(isToolName(value), `${where} must be a tool name`);

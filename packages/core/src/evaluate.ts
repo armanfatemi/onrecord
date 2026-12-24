@@ -59,7 +59,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
 }
 
 /** A value as one short line of text. */
-export function show(value: unknown): string {
+export function show(value: unknown, max = MAX_SHOWN): string {
   let text: string;
   try {
     text = typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value));
@@ -67,11 +67,11 @@ export function show(value: unknown): string {
     text = String(value);
   }
   text = text.replace(/\s+/g, ' ').trim();
-  return text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN - 1)}…` : text;
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
 /** Ends a sentence without doubling punctuation the value already carries. */
-const sentence = (text: string): string => (/[.!?…]$/.test(text) ? text : `${text}.`);
+export const sentence = (text: string): string => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
 const present = (v: unknown): boolean => v !== undefined && v !== null;
 

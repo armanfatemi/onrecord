@@ -34,6 +34,7 @@ const defaults = {
   ONRECORD_FAIL_ON_UNVERIFIED: 'false',
   ONRECORD_FAIL_ON_UNCLAIMED_EFFECTS: 'false',
   ONRECORD_FAIL_ON_REPEATED_CALLS: 'false',
+  ONRECORD_ALLOW_RECOVERED_CALLS: 'false',
 };
 const check = (env: Partial<typeof defaults> = {}) =>
   new Promise<{ code: number | null; out: string }>((done, fail) => {
@@ -70,6 +71,17 @@ describe('the check step of the GitHub Action', () => {
     for (const flag of ['ONRECORD_FAIL_ON_UNVERIFIED', 'ONRECORD_FAIL_ON_REPEATED_CALLS']) {
       expect((await check({ [flag]: 'true' })).code).toBe(0);
     }
+  });
+
+  it('accepts a successful retry only with allow-recovered-calls', async () => {
+    const call = { tool: 'send_sms', input: { to: 'a' } };
+    const receipts = [
+      { id: 'a', ...call, output: { success: false } },
+      { id: 'b', ...call, output: { success: true } },
+    ];
+    writeFileSync(join(dir, 'retried.json'), JSON.stringify({ claims: [], receipts }));
+    expect((await check({ ONRECORD_FILES: 'retried.json' })).code).toBe(1);
+    expect((await check({ ONRECORD_FILES: 'retried.json', ONRECORD_ALLOW_RECOVERED_CALLS: 'true' })).code).toBe(0);
   });
 
   it.each([

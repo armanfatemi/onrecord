@@ -34,6 +34,7 @@ export type RunReport = {
   reasons: string[];
   claims: ClaimReport[];
   failedCalls: CallReport[];
+  recoveredCalls: CallReport[];
   undeterminedCalls: CallReport[];
   unclaimedEffects: CallReport[];
   repeatedCalls: CallReport[];
@@ -56,12 +57,16 @@ function reasonsFor(report: Omit<RunReport, 'reasons'>, options: MergedInput['op
   const strict = options.failOnUnverified === true;
   const claims = report.claims.filter((c) => c.status === 'failed' || (strict && c.status === 'unverified'));
   const explained = new Set(claims.map((c) => JSON.stringify([c.receiptId, c.reason])));
-  const calls = [...report.failedCalls, ...(strict ? report.undeterminedCalls : [])].filter(
+  const recovered = new Set(report.recoveredCalls.map((call) => call.id));
+  const failedCalls = report.failedCalls
+    .filter((call) => options.allowRecoveredCalls !== true || !recovered.has(call.id))
+    .map((call) => (recovered.has(call.id) ? { ...call, note: ' A later retry succeeded.' } : call));
+  const calls: Array<CallReport & { note?: string }> = [...failedCalls, ...(strict ? report.undeterminedCalls : [])].filter(
     (call) => !explained.has(JSON.stringify([call.id, call.reason])),
   );
   const reasons = [
     ...claims.map((c) => `Claim ${c.description ? `"${c.description}" ` : ''}(${c.tool}): ${c.reason}`),
-    ...calls.map((call) => `Call ${call.id}: ${call.reason}`),
+    ...calls.map((call) => `Call ${call.id}: ${call.reason}${call.note ?? ''}`),
     ...report.missingRequired.map((tool) => `Required tool ${tool}: no successful call.`),
     ...(strict ? report.unverifiedRequired.map((tool) => `Required tool ${tool}: called, but success is unknown.`) : []),
     ...(options.failOnUnclaimedEffects === true
@@ -90,6 +95,7 @@ export function checkRun({ file, run, traceId }: Omit<RecordedRun, 'input'>, inp
     summary: summarize(verdict),
     claims: verdict.claims.map(claimReport),
     failedCalls: verdict.failedCalls.map(callReport),
+    recoveredCalls: verdict.recoveredCalls.map(callReport),
     undeterminedCalls: verdict.undeterminedCalls.map(callReport),
     unclaimedEffects: verdict.unclaimedEffects.map(callReport),
     repeatedCalls: verdict.repeatedCalls.map(callReport),

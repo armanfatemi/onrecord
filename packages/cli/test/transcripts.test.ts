@@ -280,17 +280,18 @@ describe('details per format', () => {
     { type: `${type}_output`, call_id: 'c1', ...output },
     answer,
   ];
-  // These hold whether the adapter reads the item (exit 1) or not (exit 2).
   it.each([
     ['apply_patch_call', pair('apply_patch_call', { operation: { type: 'delete_file', path: 'a' } }, { status: 'failed', output: 'no such file' })],
     ['shell_call', pair('shell_call', { action: { commands: ['x'] }, environment: { type: 'local' } }, { output: [{ stdout: '', stderr: 'no', outcome: { type: 'exit', exit_code: 1 } }] })],
-    ['local_shell_call', pair('local_shell_call', { action: { type: 'exec', command: ['x'], env: {} } }, { id: 'c1', output: '{"success":false}' })],
-    ['computer_call', pair('computer_call', { action: { type: 'screenshot' }, pending_safety_checks: [] }, { output: { type: 'computer_screenshot', image_url: 'x' } })],
-  ])('openai-responses: never passes over a %s', async (_type, items) => {
-    const strict = ['--fail-on-unverified', '--fail-on-unclaimed-effects'];
-    for (const content of [items, [items[0], answer], [items[1], answer]]) {
-      expect((await check('openai-responses', content, ...strict)).code).not.toBe(0);
-    }
+    ['local_shell_call', pair('local_shell_call', { action: { type: 'exec', command: ['x'], env: {} } }, { call_id: undefined, id: 'c1', output: '{"exit_code":1}' })],
+    ['computer_call', pair('computer_call', { action: { type: 'screenshot' }, pending_safety_checks: [] }, { status: 'failed', output: { type: 'computer_screenshot', image_url: 'x' } })],
+  ])('openai-responses: sees a failed %s, and refuses its output alone', async (_type, items) => {
+    const { code, out } = await check('openai-responses', items);
+    expect(code).toBe(1);
+    expect(out).toContain('- Call c1: ');
+    expect((await check('openai-responses', [items[0], answer])).code).toBe(0);
+    expect((await check('openai-responses', [items[0], answer], '--fail-on-unverified')).code).toBe(1);
+    expectRejected(await check('openai-responses', [items[1], answer]), 'a tool result ("c1") whose call is not');
   });
 
   it('openai-responses: refuses calls and outputs of a type it does not know', async () => {
@@ -330,6 +331,12 @@ describe('details per format', () => {
     const result = { type: 'tool', content: BAD, tool_call_id: null };
     expect((await check('langchain', [call, result])).code).toBe(1);
     expectRejected(await check('langchain', [call, { ...result, content: OK }, result]), 'item 3 has a tool result (without an id)');
+    // Core gives results only to the calls of the latest message.
+    expectRejected(await check('langchain', [call, call, { ...result, content: OK }, result]), 'item 4 has a tool result (without an id)');
+    const bare = { type: 'function_call', name: 'refund', arguments: '{}' };
+    const output = (text: string) => ({ type: 'function_call_output', output: text });
+    expect((await check('openai-responses', [bare, bare, output(OK), output(BAD)])).code).toBe(1);
+    expectRejected(await check('openai-responses', [bare, user, bare, output(OK), output(BAD)]), 'item 5 has a tool result (without an id)');
   });
 
   it('ai-sdk: refuses the denial of a call that is not there', async () => {

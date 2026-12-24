@@ -81,6 +81,13 @@ export type VerifyOptions = {
    * with such a name that is absent from a call makes the claim unverified, not failed.
    */
   unrecordedArguments?: string[];
+  /**
+   * Ids of receipts known to hold every argument, although
+   * `unrecordedArguments` is set. A claimed argument they lack fails the claim.
+   * Another receipt counts as repeating one of them when the only difference is
+   * an argument it may have left out.
+   */
+  completeReceipts?: string[];
 };
 
 export type VerifyInput = {

@@ -38,6 +38,13 @@ export type ToolRule = {
   effect?: ToolEffect;
   /** Default heuristics are used if absent. */
   success?: SuccessRule;
+  /**
+   * Paths of the arguments that identify an action, e.g. `['order']`. Calls to
+   * this tool that agree on all of them are the same action in `recoveredCalls`
+   * and `repeatedCalls`. By default the complete inputs must be the same. A list
+   * that is empty or has an empty path is ignored.
+   */
+  identity?: string[];
 };
 
 export type Outcome = 'success' | 'failure' | 'undetermined';
@@ -113,7 +120,9 @@ export type Verdict = {
   /**
    * The `failedCalls` that a later successful call to the same tool with the
    * same input made good. Calls whose record may lack an argument are not
-   * included, nor are calls whose probe answered 'absent'.
+   * included, nor are calls whose probe answered 'absent'. With a rule's
+   * `identity`, only the arguments it lists are compared, and both calls must
+   * have them all.
    */
   recoveredCalls: Receipt[];
   /** Calls to write tools whose success could not be determined. */
@@ -122,7 +131,8 @@ export type Verdict = {
   unclaimedEffects: Receipt[];
   /**
    * Calls to write tools with the same input as an earlier call that did not
-   * fail. Calls without a recorded input are not included.
+   * fail. Calls without a recorded input are not included. With a rule's
+   * `identity`, calls that agree on the arguments it lists are included too.
    */
   repeatedCalls: Receipt[];
   /** Required tools that were never called, or whose every call failed. */

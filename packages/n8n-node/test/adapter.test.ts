@@ -305,6 +305,8 @@ describe('rulesFromRows', () => {
 				{ tool: 'x', successCheck: 'pathAbsent', path: 'error' },
 				{ tool: 'nopath', successCheck: 'pathExists', path: ' ' },
 				{ tool: '  ', effect: 'read' },
+				{ tool: 'refund', identity: ' order_id, customer.id ,,' },
+				{ tool: 'blank', identity: ' , ' },
 			]),
 		).toEqual([
 			{ tool: 'lookup', effect: 'read' },
@@ -318,6 +320,8 @@ describe('rulesFromRows', () => {
 			{ tool: 'http2', success: { kind: 'pathEquals', path: 'code', value: 200 } },
 			{ tool: 'x', success: { kind: 'pathAbsent', path: 'error' } },
 			{ tool: 'nopath' },
+			{ tool: 'refund', identity: ['order_id', 'customer.id'] },
+			{ tool: 'blank' },
 		]);
 	});
 });

@@ -73,7 +73,7 @@ function reasonsFor(report: Omit<RunReport, 'reasons'>, options: MergedInput['op
       ? report.unclaimedEffects.map((call) => `Call ${call.id}: ${call.tool} succeeded, but no claim mentions it.`)
       : []),
     ...(options.failOnRepeatedCalls === true
-      ? report.repeatedCalls.map((call) => `Call ${call.id}: ${call.tool} was called again with the same arguments.`)
+      ? report.repeatedCalls.map((call) => `Call ${call.id}: ${call.tool} was called again for the same action.`)
       : []),
   ];
   // Core failed the run for a cause this list does not know about.

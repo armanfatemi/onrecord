@@ -30,6 +30,7 @@ export type RuleRow = {
 	successCheck?: unknown;
 	path?: unknown;
 	value?: unknown;
+	identity?: unknown;
 };
 
 /** Argument names n8n removes from `toolInput`; see docs/assumptions.md, item 2. */
@@ -225,6 +226,11 @@ export function rulesFromRows(rows: RuleRow[]): ToolRule[] {
 			}
 		}
 		if (success) rule.success = success;
+		const identity = text(row.identity)
+			.split(',')
+			.map((name) => name.trim())
+			.filter((name) => name !== '');
+		if (identity.length > 0) rule.identity = identity;
 		rules.push(rule);
 	}
 	return rules;

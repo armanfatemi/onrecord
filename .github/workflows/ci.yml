@@ -20,3 +20,65 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run check
+
+  # Uses action.yml as another repository would: the action is in a folder of its
+  # own, and the files it checks are in the workspace.
+  action:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: action
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Write runs to check
+        run: |
+          mkdir -p 'runs/with space' failed
+          run() { echo "{\"claims\":[{\"tool\":\"send_sms\"}],\"receipts\":[{\"id\":\"a\",\"tool\":\"send_sms\",\"output\":$1}]}"; }
+          run '{"code":0}' >runs/one.json
+          run '{"code":0}' >'runs/with space/two.json'
+          run '{"code":30003}' >failed/run.json
+          echo '{"rules":[{"tool":"send_sms","success":{"kind":"pathEquals","path":"code","value":0}}]}' >onrecord.json
+      - name: Good runs pass
+        id: good
+        uses: ./action
+        with:
+          files: |
+            runs/*.json
+            runs/with space/*.json
+          config: onrecord.json
+          require: send_sms
+          fail-on-unverified: true
+      - name: A failed call does not
+        id: bad
+        continue-on-error: true
+        uses: ./action
+        with:
+          files: failed/*.json
+          config: onrecord.json
+      - name: Nor does a pattern without a match
+        id: none
+        continue-on-error: true
+        uses: ./action
+        with:
+          files: missing/*.json
+      - name: Check the outcomes
+        env:
+          CLI: ${{ steps.good.outputs.cli }}
+          OUTCOMES: ${{ steps.good.outcome }} ${{ steps.bad.outcome }} ${{ steps.none.outcome }}
+        run: |
+          echo "$OUTCOMES"
+          test "$OUTCOMES" = 'success failure failure'
+          # A broken action fails too, so check that this is the verdict.
+          code=0
+          node "$CLI" check failed/run.json --config onrecord.json || code=$?
+          test "$code" -eq 1

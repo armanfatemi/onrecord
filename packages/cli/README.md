@@ -388,11 +388,8 @@ people and can change.
 
 ## GitHub Actions
 
-> **Not yet run on GitHub.** The action's steps were run by hand on macOS and in
-> a Linux container, the way a runner starts them, but never by GitHub Actions
-> itself.
-
-[`action.yml`](../../action.yml) builds the command from source and runs it:
+[`action.yml`](../../action.yml) builds the command from source and runs it. CI tests
+it on GitHub's Linux, macOS and Windows runners.
 
 ```yaml
 name: Agent runs

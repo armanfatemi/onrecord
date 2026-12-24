@@ -115,5 +115,7 @@ Run by hand on 2026-12-24, not part of `npm run check`:
   `bash --noprofile --norc -eo pipefail`: on macOS (Bash 3.2, Node.js 24) and in
   the `node:22-bookworm` container.
 
-Not tested: the action on GitHub Actions itself, which could not be used at the
-time, and the action on Windows.
+The `action` job in `.github/workflows/ci.yml` runs `action.yml` on GitHub's Linux,
+macOS and Windows runners for every pull request: good runs pass, and a failed call and
+a pattern without a match do not. It uses the action from a local folder, not as
+`armanfatemi/onrecord@...`.

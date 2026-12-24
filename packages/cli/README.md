@@ -1,8 +1,8 @@
-# @onrecord/cli
+# onrecord
 
 **onrecord**: checks recorded AI agent runs from the command line or in CI. It
 compares what the agent claims with the record of its tool calls, using
-[`@onrecord/core`](../core). No network, no LLM.
+[`onrecord-core`](../core). No network, no LLM.
 
 ```
 $ onrecord check runs.jsonl
@@ -15,24 +15,12 @@ FAIL  runs.jsonl#2: Not verified
 
 ## Install
 
-The package is **not on npm yet**. Install from source, with Node.js 20 or newer:
-
 ```bash
-git clone https://github.com/armanfatemi/onrecord.git && cd onrecord
-npm install --ignore-scripts
-npm run build -w @onrecord/core -w @onrecord/cli
-node packages/cli/bin/onrecord.js --help
-```
-
-To get the `onrecord` command in another project, pack both packages and
-install them there together:
-
-```bash
-npm pack -w @onrecord/core -w @onrecord/cli
-cd /path/to/your/project
-npm install --save-dev /path/to/onrecord/onrecord-core-0.1.0.tgz /path/to/onrecord/onrecord-cli-0.1.0.tgz
+npm install --save-dev onrecord
 npx onrecord --help
 ```
+
+Needs Node.js 20 or newer.
 
 ## Input
 
@@ -421,9 +409,6 @@ jobs:
           files: runs/*.json
           config: onrecord.json
 ```
-
-While the onrecord repository is private, only the owner's other private
-repositories can use it, after access is turned on in its Actions settings.
 
 | Input | Meaning |
 | --- | --- |

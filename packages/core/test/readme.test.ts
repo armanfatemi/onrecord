@@ -6,7 +6,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 // Every ```ts block in these files is a complete program, and the ```text block
-// after it is exactly what the program prints. Samples import @onrecord/core by
+// after it is exactly what the program prints. Samples import onrecord-core by
 // name, so they use the built package, as a reader would: build first.
 const core = resolve(import.meta.dirname, '..');
 const files = { 'README.md': '../../README.md', 'packages/core/README.md': 'README.md' };

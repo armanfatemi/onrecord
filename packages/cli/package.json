@@ -1,5 +1,5 @@
 {
-  "name": "@onrecord/cli",
+  "name": "onrecord",
   "version": "0.1.0",
   "description": "Check recorded AI agent runs from the command line or CI: did the actions the agent claims actually happen?",
   "license": "MIT",
@@ -41,7 +41,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@onrecord/core": "^0.1.0"
+    "onrecord-core": "^0.1.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

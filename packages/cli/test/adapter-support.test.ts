@@ -2,8 +2,8 @@ import { expect, it, vi } from 'vitest';
 
 // Stands in for a core adapter that has learned to read shell calls: it reads
 // them as the function calls that the real one knows.
-vi.mock('@onrecord/core/adapters', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@onrecord/core/adapters')>();
+vi.mock('onrecord-core/adapters', async (importOriginal) => {
+  const real = await importOriginal<typeof import('onrecord-core/adapters')>();
   const rename = (item: unknown): unknown => {
     const { type, id, call_id } = item as Record<string, unknown>;
     if (type === 'shell_call') return { type: 'function_call', call_id, name: 'shell' };

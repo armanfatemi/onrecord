@@ -6,7 +6,7 @@ labels: bug
 
 <!-- Replace names, phone numbers, ids, keys and anything else from real customers with made-up values. -->
 
-**Where:** Verify Agent (n8n) / `onrecord check` / `@onrecord/core`, and its version or commit
+**Where:** Verify Agent (n8n) / `onrecord check` / `onrecord-core`, and its version or commit
 
 **Input:** the claims, tool calls, rules and options, as small as still shows the problem
 

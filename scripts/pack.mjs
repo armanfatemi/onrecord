@@ -46,8 +46,8 @@ try {
 	writeFileSync(join(project, 'package.json'), '{ "private": true, "type": "module" }');
 	writeFileSync(
 		join(project, 'index.ts'),
-		`import { verify, type Receipt, type Verdict } from '@onrecord/core';
-import { receiptsFromOpenAIChat } from '@onrecord/core/adapters';
+		`import { verify, type Receipt, type Verdict } from 'onrecord-core';
+import { receiptsFromOpenAIChat } from 'onrecord-core/adapters';
 
 const receipts: Receipt[] = receiptsFromOpenAIChat([
   { role: 'assistant', tool_calls: [{ id: 'a', type: 'function', function: { name: 'send_sms', arguments: '{}' } }] },

@@ -7,7 +7,7 @@ import {
   type ClaimStatus,
   type EvidenceLevel,
   type Receipt,
-} from '@onrecord/core';
+} from 'onrecord-core';
 import { displayName, type RecordedRun } from './input.js';
 import type { MergedInput } from './merge.js';
 import { clean, printableJson } from './text.js';

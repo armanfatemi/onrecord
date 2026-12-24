@@ -14,7 +14,7 @@ npm run check                  # build, then typecheck, lint and tests in parall
 
 `npm run check` is what CI runs, and it must pass. Packages read each other's
 built files, so run `npm run build` before you test a single package with
-`npm test -w @onrecord/core`.
+`npm test -w onrecord-core`.
 
 If `npm install` changes `package-lock.json` although you changed no dependency,
 restore it: `git checkout package-lock.json`.
@@ -106,16 +106,16 @@ As npm's documentation described it on 2026-12-24:
 
 1. **Make this repository public.** npm does not support provenance from a private
    one, so the release would fail.
-2. On npm, turn on two-factor authentication and create the free organisation
-   `onrecord`, which owns the `@onrecord` scope. Check that the names are still free.
+2. On npm, turn on two-factor authentication. The names have no scope, because
+   `@onrecord` belongs to another npm account.
 3. On GitHub, create an environment named `npm` (Settings > Environments). Allow
-   only the `main` branch, and add yourself as a required reviewer.
+   only the `main` branch. Adding yourself as a required reviewer is optional: nothing
+   can be installed before you approve it on npm.
 4. For the first version only: create a granular npm access token with **Read and
    write (stage only)** for packages and scopes, and a short expiry. Save it as the
    secret `NPM_TOKEN` in that environment, not in the repository. The packages do
-   not exist yet, so for `n8n-nodes-onrecord` the token probably needs access to all
-   packages.
-5. Run the workflow and approve the staged packages, `@onrecord/core` first, because
+   not exist yet, so the token needs access to all packages.
+5. Run the workflow and approve the staged packages, `onrecord-core` first, because
    the cli needs it. Staging a new name makes npm publish a public, empty
    `0.0.0-stage` version of it at once.
 6. In each package's npm settings, add a trusted publisher: GitHub Actions, this
@@ -134,5 +134,3 @@ Also turn on **private vulnerability reporting** (Settings > Advanced Security).
 2. Update `packages/n8n-node/CHANGELOG.md`, run `npm install --ignore-scripts` so the
    lock file has the new versions, and merge to `main`.
 3. Run the integration run, then the workflow, and approve on npm.
-
-After the first release, replace the "not on npm yet" notes in the READMEs.

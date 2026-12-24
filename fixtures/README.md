@@ -4,5 +4,5 @@
   real executions of the workflows in `examples/` by `integration/run.mjs
   --save-fixtures`. n8n, the AI Agent node (version 3.1) and the tools were
   real; the chat model was the scripted stand-in `integration/mock-model.mjs`.
-- `synthetic/`: hand-written input for `@onrecord/core`, one file per case in
+- `synthetic/`: hand-written input for `onrecord-core`, one file per case in
   section 7 of the brief.

@@ -1,4 +1,4 @@
-# @onrecord/core
+# onrecord-core
 
 Checks an AI agent's claimed actions against the record of its tool calls.
 Claims, receipts and rules go in; a verdict comes out. Deterministic, no LLM, no
@@ -11,28 +11,16 @@ You supply both. This library does not find claims in prose.
 
 ## Install
 
-The package is **not on npm yet**. Build and pack it from source, with Node.js 20
-or newer:
-
 ```bash
-git clone https://github.com/armanfatemi/onrecord.git && cd onrecord
-npm install --ignore-scripts
-npm run build -w @onrecord/core
-npm pack -w @onrecord/core
+npm install onrecord-core
 ```
 
-Then, in your project:
-
-```bash
-npm install /path/to/onrecord/onrecord-core-0.1.0.tgz
-```
-
-The package is ES modules only and includes its types.
+Needs Node.js 20 or newer. The package is ES modules only and includes its types.
 
 ## Verify
 
 ```ts
-import { summarize, verify } from '@onrecord/core';
+import { summarize, verify } from 'onrecord-core';
 
 const verdict = verify({
   claims: [{ tool: 'stripe_refund', description: 'Refund issued' }],
@@ -63,7 +51,7 @@ Without a rule, a call succeeds or fails only on a few common fields (see
 what success looks like for one tool:
 
 ```ts
-import { verify } from '@onrecord/core';
+import { verify } from 'onrecord-core';
 
 const input = {
   claims: [{ tool: 'send_sms' }],
@@ -123,7 +111,7 @@ A claim can carry `input`, the arguments the agent says it used. The call must
 contain all of them:
 
 ```ts
-import { verify } from '@onrecord/core';
+import { verify } from 'onrecord-core';
 
 const { claims } = verify({
   claims: [{ tool: 'stripe_refund', input: { amount: 20 } }],
@@ -164,7 +152,7 @@ did not fail ([which arguments count](#the-same-action) is up to you). A repeat 
 not fail the verdict unless you ask for it:
 
 ```ts
-import { verify } from '@onrecord/core';
+import { verify } from 'onrecord-core';
 
 const sms = { tool: 'send_sms', input: { to: '+15550100', text: 'Refunded' }, output: { success: true } };
 const { ok, repeatedCalls } = verify({
@@ -187,7 +175,7 @@ recorded input succeeded. `recoveredCalls` lists these calls. They stay in
 `failedCalls` and fail the verdict, unless you allow them:
 
 ```ts
-import { summarize, verify } from '@onrecord/core';
+import { summarize, verify } from 'onrecord-core';
 
 const refund = (id: string, order: string, success: boolean) => ({
   id,
@@ -235,7 +223,7 @@ same. If only some arguments identify an action, list them as `identity` in the
 tool's rule. `repeatedCalls` and `recoveredCalls` then compare only those:
 
 ```ts
-import { verify } from '@onrecord/core';
+import { verify } from 'onrecord-core';
 
 const refund = (id: string, amount: string, note: string, success: boolean) => ({
   id,
@@ -275,11 +263,11 @@ console.log(repeatedCalls.map((call) => call.id));
 
 ## Adapters
 
-`@onrecord/core/adapters` turns saved messages into receipts:
+`onrecord-core/adapters` turns saved messages into receipts:
 
 ```ts
-import { summarize, verify } from '@onrecord/core';
-import { receiptsFromOpenAIChat } from '@onrecord/core/adapters';
+import { summarize, verify } from 'onrecord-core';
+import { receiptsFromOpenAIChat } from 'onrecord-core/adapters';
 
 const receipts = receiptsFromOpenAIChat([
   { role: 'user', content: 'Refund order 7' },
@@ -319,7 +307,7 @@ own functions, one per tool, that look the effect up where it should have
 happened:
 
 ```ts
-import { confirm, type Probe } from '@onrecord/core';
+import { confirm, type Probe } from 'onrecord-core';
 
 const refundsAtTheBank = new Set(['re_1']); // Stands in for a read-only API call.
 

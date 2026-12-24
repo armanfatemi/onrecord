@@ -4,10 +4,10 @@
 nothing passes. `confirm` closes that gap: it runs a function of yours, a probe,
 that reads the result back from the system the tool was meant to change.
 
-`@onrecord/core` still makes no network calls. Only your probe does.
+`onrecord-core` still makes no network calls. Only your probe does.
 
 ```ts
-import { confirm } from '@onrecord/core';
+import { confirm } from 'onrecord-core';
 
 const verdict = await confirm(
   { claims, receipts, requiredTools: ['stripe_refund'], options: { failOnUnverified: true } },
@@ -38,7 +38,7 @@ The tool is called with `amount` and `customer`, and answers with the refund's
 `id`. The probe reads that refund and compares amount, customer and status.
 
 ```ts
-import { parseOutput, type Probe } from '@onrecord/core';
+import { parseOutput, type Probe } from 'onrecord-core';
 
 const refundExists: Probe = async (receipt, signal) => {
   const asked = parseOutput(receipt.input) as { amount?: number; customer?: string } | undefined;

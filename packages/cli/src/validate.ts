@@ -1,4 +1,4 @@
-import { normalizeToolName, type ToolRule, type VerifyInput, type VerifyOptions } from '@onrecord/core';
+import { normalizeToolName, type ToolRule, type VerifyInput, type VerifyOptions } from 'onrecord-core';
 
 /** Bad usage or bad input: reported without a stack trace, exit code 2. */
 export class InputError extends Error {}

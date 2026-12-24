@@ -44,7 +44,7 @@
 		]
 	},
 	"devDependencies": {
-		"@onrecord/core": "*",
+		"onrecord-core": "*",
 		"@n8n/node-cli": "1.5.5",
 		"esbuild": "^0.25.0",
 		"eslint": "9.32.0",

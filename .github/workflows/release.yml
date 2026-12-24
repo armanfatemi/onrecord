@@ -52,7 +52,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }} # only for a package's first version
         run: |
-          for file in onrecord-core-*.tgz onrecord-cli-*.tgz n8n-nodes-onrecord-*.tgz; do
+          for file in onrecord-core-*.tgz onrecord-[0-9]*.tgz n8n-nodes-onrecord-*.tgz; do
             spec=$(tar -xOzf "$file" package/package.json | jq -r '"\(.name)@\(.version)"')
             if [ -n "$(npm view "$spec" version 2>/dev/null)" ]; then
               echo "$spec is already on npm"

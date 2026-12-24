@@ -23,6 +23,7 @@ const EXPECTED = {
 	'stripe-false-success.json': ['Not verified', 'failed calls: stripe_refund'],
 	'wrong-refund-amount.json': ['Not verified', 'called with amount: 50, but the claim says amount: 20'],
 	'argument-names.json': ['Verified', '1 claim verified'],
+	'corrected-refund.json': ['Verified', 'failed calls: stripe_refund (a retry succeeded)'],
 	'retried-sms.json': ['Verified', 'failed calls: send_sms (a retry succeeded)'],
 };
 const MAX_PARALLEL = 4;

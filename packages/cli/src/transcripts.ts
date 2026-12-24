@@ -11,8 +11,8 @@ import type { Format } from './formats.js';
 import { isObject, parseJson, records, type Fields } from './json.js';
 import { InputError } from './validate.js';
 
-/** A tool call, or the result of one, with the id that joins the two. */
-type Link = { item: number; id: unknown; isResult: boolean };
+/** A tool call, or the result of one, with the id that joins the two. Calls made in parallel share a turn. */
+type Link = { item: number; turn: number; id: unknown; isResult: boolean };
 
 /**
  * Core's adapters skip what they do not know, so the wrong format gives no
@@ -71,31 +71,34 @@ const hasBody = (message: Fields): boolean =>
 
 const NOT_READ = 'so a failure would go unseen: write this run in the onrecord form instead (see the README)';
 
-const toCall = (id: unknown): Omit<Link, 'item'> => ({ id, isResult: false });
-const toResult = (id: unknown): Omit<Link, 'item'> => ({ id, isResult: true });
+type ItemLink = Pick<Link, 'id' | 'isResult'>;
+const toCall = (id: unknown): ItemLink => ({ id, isResult: false });
+const toResult = (id: unknown): ItemLink => ({ id, isResult: true });
 
-/** `links` for a format where each item can be read alone. */
+/** `links` for a format where each item is a message or step, so a turn, and can be read alone. */
 const eachItem =
-  (read: (item: Fields) => Array<Omit<Link, 'item'>>) =>
+  (read: (item: Fields) => ItemLink[]) =>
   (items: Fields[]): Link[] =>
-    items.flatMap((item, i) => read(item).map((link) => ({ item: i, ...link })));
+    items.flatMap((item, i) => read(item).map((link) => ({ item: i, turn: i, ...link })));
 
 /** An id as core reads it: anything but text counts as missing. */
 const idOf = (id: unknown): string | undefined => (typeof id === 'string' && id.trim() !== '' ? id : undefined);
 
 /**
  * Core drops a result without an earlier call of the same id, and with it a
- * failure. Results without an id go to calls without one, made since the last
- * results.
+ * failure. Results without an id go to calls without one in the latest turn,
+ * which also ends at a result.
  */
 function refuseStrayResults(links: Link[]): void {
   const called = new Set<string>();
   let withoutId = 0;
   let sawResult = false;
-  for (const { item, id: raw, isResult } of links) {
+  let latest: number | undefined;
+  for (const { item, turn, id: raw, isResult } of links) {
     const id = idOf(raw);
     if (!isResult) {
-      if (sawResult) withoutId = 0;
+      if (sawResult || turn !== latest) withoutId = 0;
+      latest = turn;
       if (id === undefined) withoutId++;
       else called.add(id);
     } else if (id === undefined ? withoutId-- <= 0 : !called.has(id)) {
@@ -155,8 +158,11 @@ function responsesLinks(items: Fields[]): Link[] {
   const calls = new Map<string | undefined, { call: Fields; id: string | undefined }>();
   const hosted = new Set<unknown>();
   const links: Link[] = [];
+  let turn = 0;
   items.forEach((item, i) => {
-    const { type, status } = item;
+    const { type, status, role } = item;
+    // A response holds no messages but the assistant's.
+    if (role !== undefined && role !== 'assistant') turn++;
     if (!isCallType(type)) return;
     const [callId, itemId] = [idOf(item['call_id']), idOf(item['id'])];
     const refuse = (): never => {
@@ -168,7 +174,7 @@ function responsesLinks(items: Fields[]): Link[] {
       if (receipt !== undefined) {
         const id = [callId, itemId].find((own) => own === receipt.id);
         for (const key of [itemId, callId, id]) calls.set(key, { call: item, id });
-        links.push({ item: i, id, isResult: false });
+        links.push({ item: i, turn, id, isResult: false });
       } else if (isHosted(item)) {
         hosted.add(callId);
       } else refuse();
@@ -186,7 +192,7 @@ function responsesLinks(items: Fields[]): Link[] {
       const isUnfinished = status === 'in_progress' || status === 'incomplete';
       if (!isUnfinished && (status === 'failed' || !isEmpty(item['output']))) refuse();
     }
-    links.push({ item: i, id: isRead ? known.id : own, isResult: true });
+    links.push({ item: i, turn, id: isRead ? known.id : own, isResult: true });
   });
   return links;
 }

@@ -97,7 +97,18 @@ true verified
 | `{ kind: 'pathAbsent', path }` | there is no value there, or `null` |
 
 Paths look like `data.status` or `items[0].id`. If the rule is not met, the call
-failed.
+failed. In these cases the outcome is unknown instead:
+
+- The path names no field, like `.` or an empty text.
+- A `pathAbsent` path does not fit the output, so a missing value shows nothing:
+  a list without an index in the path (use `[0].error_code`), or a field of a text.
+- A `pathAbsent` rule meets an MCP result, `{ content: [...] }`, whose answer is
+  mostly text inside `content`. Only `isError`, and paths into a
+  `structuredContent` it has, can be checked.
+- The value for `pathEquals` is a [very large number](#very-large-numbers).
+
+Rules for the same tool are merged field by field. If two set the same field, the
+later one wins.
 
 `effect: 'read'` marks a tool that changes nothing. Its calls are left out of
 `failedCalls`, `recoveredCalls`, `undeterminedCalls`, `unclaimedEffects` and
@@ -132,6 +143,19 @@ stripe_refund was called with amount: 50, but the claim says amount: 20.
 - `20` and `"20"` are equal. Other text must match exactly, and lists in full.
 - If the call's arguments were not recorded, the claim is `unverified`. Name
   arguments that your record is known to drop in `options.unrecordedArguments`.
+
+### Very large numbers
+
+Whole numbers above `Number.MAX_SAFE_INTEGER` (9007199254740991) are rounded when
+JSON is read, so `1234567890123456789` and `1234567890123456788` look equal. Two such
+numbers are never taken as shown to be the same, and each check picks the careful
+side:
+
+- a claim that names one is `unverified`, or `failed` if a difference still shows;
+- a failed call is not recovered if one is among the arguments compared;
+- a possible repeat is listed in `repeatedCalls`.
+
+Send such ids as text to have them compared exactly.
 
 ## Repeated calls
 
@@ -332,8 +356,9 @@ before writing one: it covers pending results, delays and credentials.
 | The call | Outcome |
 | --- | --- |
 | has an `error` | failure |
-| has a success rule | what the rule says; unknown if the output is not an object or list |
+| has a success rule | what the rule says; unknown if the output is not an object or list, or [the rule cannot be checked](#rules) |
 | has `success: false`, `ok: false`, a non-empty `error` or `errors`, or `status` `error`, `failed` or `failure` in its output | failure |
+| is an MCP result (its `content` is a list) with `isError: true` | failure |
 | has `success: true` or `ok: true` in its output | success |
 | anything else, including no output | unknown |
 

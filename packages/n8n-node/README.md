@@ -118,7 +118,7 @@ from an MCP Client Tool node are prefixed with that node's name, for example
 
 A call **failed** if the tool threw an error, or if its result has
 `success: false`, `ok: false`, a non-empty `error` or `errors`, or a `status`
-of `error`, `failed` or `failure`. It **succeeded** if the result has
+of `error`, `failed` or `failure`, or is an MCP result with `isError: true`. It **succeeded** if the result has
 `success: true` or `ok: true`. Anything else is **unknown**, never failed.
 
 Many services answer with neither. Add a **Tool Rule** for those:
@@ -131,7 +131,17 @@ Many services answer with neither. Add a **Tool Rule** for those:
 
 Fields use dot notation (`data.status`, `items[0].id`). When a tool returns one
 item, the rule sees that item directly. A tool that returns several items is
-seen as a list, so use `[0].status`.
+seen as a list, so use `[0].status`. With **Field Is Absent**, a list and a Field
+without an index give **unknown**, because the field could be inside an item.
+
+The result of an MCP tool is seen as `{ "content": [...] }`, with the answer mostly as
+text. **Field Is Absent** gives **unknown** for it, unless the Field starts with
+`structuredContent` and the result has that.
+
+A Success Check other than **Automatic** needs a Field. If it is empty, the node stops
+with an error, or sends the item to Not verified when it is set to continue on
+errors. Two rules for the same tool are combined; where both set something, the
+later one wins. **Unknown**, **Automatic** and empty fields set nothing.
 
 Set **Effect** to **Only Reads** for lookup tools, so a failed lookup alone
 does not send the item to Not verified.
@@ -183,7 +193,9 @@ listed there, with the same value. A claimed refund of 20 is `failed` if the
 call was for 50, and the reason names both amounts. Arguments the claim leaves
 out are not checked. `20` and `"20"` count as equal; other text must match
 exactly, so tell the agent to copy values, not to rephrase them. Lists must
-match in full.
+match in full. Whole numbers above 9007199254740991 are rounded when they are read, so
+a claim that lists one is `unverified` at best, and a failed call is not recovered by
+one that has it. Use text for such ids.
 
 n8n removes arguments named `id`, `log` and `type` from a step's `toolInput`.
 Verify Agent reads them from the step's `messageLog` instead, where n8n keeps

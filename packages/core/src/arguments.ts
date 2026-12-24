@@ -7,9 +7,12 @@ import { getPath, isInexact, isPath, parseOutput, show } from './evaluate.js';
 export type Comparison =
   | { result: 'match' }
   | { result: 'unknown'; why: string }
-  | { result: 'mismatch'; count: number; difference: string };
+  | { result: 'mismatch'; count: number; difference: () => string };
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
+/** A call's plain input, and the names of top-level arguments the record may have left out. */
+export type Recorded = { input: unknown; missing: ReadonlySet<string> };
+
+export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
@@ -30,7 +33,7 @@ export function plainInput(input: unknown): unknown {
 /** 'unknown': equal as far as can be seen, but with numbers that may have been rounded; see `isInexact`. */
 type Equality = 'same' | 'unknown' | 'different';
 
-const isDecimal = (v: unknown): v is string => typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v);
+export const isDecimal = (v: unknown): v is string => typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v);
 
 /** Compares two values that are not both lists or both objects. `20` and `"20"` are the same. */
 function compareScalars(a: unknown, b: unknown): Equality {
@@ -90,6 +93,10 @@ export function maySameInput(full: unknown, partial: unknown, unrecorded: Readon
   return sameInput(Object.fromEntries(known), partial);
 }
 
+/** An input without the named top-level arguments. */
+export const withoutArguments = (input: unknown, names: ReadonlySet<string>): unknown =>
+  isObject(input) ? Object.fromEntries(Object.entries(input).filter(([key]) => !names.has(key))) : input;
+
 /** False when nothing was recorded, or when an argument named in `unrecorded` is absent and may have been left out. */
 export function isFullyRecorded(input: unknown, unrecorded: ReadonlySet<string>): boolean {
   if (input === undefined) return false;
@@ -120,23 +127,7 @@ export function countValues(value: unknown): number {
 
 const quoted = (value: unknown): string => (typeof value === 'string' ? `"${show(value)}"` : show(value));
 
-/** One phrase per claimed value the call does not have. Names those that could not be compared in `unsure`. */
-function differences(
-  claimed: Record<string, unknown>,
-  actual: Record<string, unknown>,
-  unsure: string[],
-  prefix = '',
-): string[] {
-  return Object.entries(claimed).flatMap(([key, value]) => {
-    const name = `${prefix}${key}`;
-    if (!Object.hasOwn(actual, key)) return [`without ${name}, but the claim says ${name}: ${quoted(value)}`];
-    const found = actual[key];
-    if (isObject(value) && isObject(found)) return differences(value, found, unsure, `${name}.`);
-    const equality = compareValues(value, found);
-    if (equality === 'unknown') unsure.push(name);
-    return equality !== 'different' ? [] : [`with ${name}: ${quoted(found)}, but the claim says ${name}: ${quoted(value)}`];
-  });
-}
+const says = (name: string, value: unknown): string => `but the claim says ${name}: ${quoted(value)}`;
 
 /**
  * Checks that a call's input contains every claimed argument. Both sides must
@@ -146,16 +137,40 @@ function differences(
 export function compareInput(claimed: unknown, actual: unknown, unrecorded: ReadonlySet<string>): Comparison {
   if (!isObject(claimed)) return { result: 'unknown', why: 'the claimed arguments are not readable' };
   if (!isObject(actual)) return { result: 'unknown', why: 'its arguments were not recorded' };
+  const lost: string[] = [];
+  const unsure: string[] = [];
+  let count = 0;
+  let first: (() => string) | undefined;
+  const differs = (difference: () => string): void => {
+    count++;
+    first ??= difference;
+  };
+
+  const compare = (wanted: Record<string, unknown>, found: Record<string, unknown>, prefix: string): void => {
+    for (const key of Object.keys(wanted)) {
+      const value = wanted[key];
+      const other = found[key];
+      if (!Object.hasOwn(found, key)) {
+        if (prefix === '' && unrecorded.has(key)) lost.push(key);
+        else differs(() => `without ${prefix}${key}, ${says(`${prefix}${key}`, value)}`);
+      } else if (isObject(value) && isObject(other)) {
+        compare(value, other, `${prefix}${key}.`);
+      } else {
+        const equality = compareValues(value, other);
+        if (equality === 'unknown') unsure.push(`${prefix}${key}`);
+        if (equality === 'different') {
+          differs(() => `with ${prefix}${key}: ${quoted(other)}, ${says(`${prefix}${key}`, value)}`);
+        }
+      }
+    }
+  };
   try {
-    const lost = Object.keys(claimed).filter((key) => unrecorded.has(key) && !Object.hasOwn(actual, key));
-    const checkable = Object.fromEntries(Object.entries(claimed).filter(([key]) => !lost.includes(key)));
-    const unsure: string[] = [];
-    const found = differences(checkable, actual, unsure);
-    if (found[0] !== undefined) return { result: 'mismatch', count: found.length, difference: found[0] };
-    if (lost.length > 0) return { result: 'unknown', why: `the record leaves out ${lost.join(', ')}` };
-    if (unsure.length > 0) return { result: 'unknown', why: `numbers this large are not exact in ${unsure.join(', ')}` };
-    return { result: 'match' };
+    compare(claimed, actual, '');
   } catch {
     return { result: 'unknown', why: 'its arguments are nested too deeply to compare' };
   }
+  if (first) return { result: 'mismatch', count, difference: first };
+  if (lost.length > 0) return { result: 'unknown', why: `the record leaves out ${lost.join(', ')}` };
+  if (unsure.length > 0) return { result: 'unknown', why: `numbers this large are not exact in ${unsure.join(', ')}` };
+  return { result: 'match' };
 }

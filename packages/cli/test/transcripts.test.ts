@@ -168,7 +168,19 @@ describe.each(Object.entries(shapes))('%s', (_, { format, run: make, ghost, wrap
     const items = isStep
       ? [{ content: [{ type: 'tool-error', ...sdkCall, error: 'boom' }] }]
       : make(BAD).filter((_item, i, all) => i >= all.length - 2);
-    expectRejected(await check(format, items), 'tool results without any tool call');
+    expectRejected(await check(format, items), /item 1 has a tool result \("a"\) whose call is not in the transcript before it/);
+  });
+
+  it('refuses a result without its call next to a complete call', async () => {
+    const rename = (items: unknown[]) => JSON.parse(JSON.stringify(items).replaceAll('"a"', '"gone"')) as unknown[];
+    const isStep = format === 'ai-sdk' && !('role' in (make(OK)[0] as object));
+    const [step] = rename(make(BAD)) as { content: unknown[] }[];
+    const stray = isStep ? { content: step?.content.slice(1) } : rename(make(BAD)).at(-2);
+    const message = /tool result \("gone"\) whose call is not in the transcript before it/;
+    expectRejected(await check(format, [stray, ...make(OK)]), message);
+    expectRejected(await check(format, [...make(OK), stray]), message);
+    // The adapters join a result only with an earlier call.
+    expectRejected(await check(format, [stray, ...rename(make(OK))]), message);
   });
 
   it('reads claims from the final message of a list', async () => {
@@ -260,6 +272,92 @@ describe('details per format', () => {
     const [, answer] = (shapes['openai-responses'] as Shape).ghost;
     expect((await check('openai-responses', [{ type: 'web_search_call', id: 'ws', status: 'completed' }, answer])).code).toBe(0);
     expectRejected(await check('openai-responses', [{ type: 'item_reference', id: 'fc_1' }, answer]), 'item_reference');
+  });
+
+  const answer = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: DONE }] };
+  const pair = (type: string, call: object, output: object) => [
+    { type, id: 'i1', call_id: 'c1', status: 'completed', ...call },
+    { type: `${type}_output`, call_id: 'c1', ...output },
+    answer,
+  ];
+  // These hold whether the adapter reads the item (exit 1) or not (exit 2).
+  it.each([
+    ['apply_patch_call', pair('apply_patch_call', { operation: { type: 'delete_file', path: 'a' } }, { status: 'failed', output: 'no such file' })],
+    ['shell_call', pair('shell_call', { action: { commands: ['x'] }, environment: { type: 'local' } }, { output: [{ stdout: '', stderr: 'no', outcome: { type: 'exit', exit_code: 1 } }] })],
+    ['local_shell_call', pair('local_shell_call', { action: { type: 'exec', command: ['x'], env: {} } }, { id: 'c1', output: '{"success":false}' })],
+    ['computer_call', pair('computer_call', { action: { type: 'screenshot' }, pending_safety_checks: [] }, { output: { type: 'computer_screenshot', image_url: 'x' } })],
+  ])('openai-responses: never passes over a %s', async (_type, items) => {
+    const strict = ['--fail-on-unverified', '--fail-on-unclaimed-effects'];
+    for (const content of [items, [items[0], answer], [items[1], answer]]) {
+      expect((await check('openai-responses', content, ...strict)).code).not.toBe(0);
+    }
+  });
+
+  it('openai-responses: refuses calls and outputs of a type it does not know', async () => {
+    const [call, output] = pair('teleport_call', {}, { output: 'x' });
+    expectRejected(await check('openai-responses', [call, answer]), 'item 1 is a "teleport_call", which is not read');
+    const known = { type: 'function_call', call_id: 'c1', name: 'refund', arguments: '{}' };
+    expectRejected(await check('openai-responses', [known, output, answer]), 'item 2 is a "teleport_call_output", which is not read');
+    expectRejected(await check('openai-responses', { output: [answer], other: [call] }), '"other" holds tool calls');
+  });
+
+  it('openai-responses: accepts only what the provider ran itself', async () => {
+    const search = (execution?: string) => [
+      { type: 'tool_search_call', call_id: null, arguments: {}, execution },
+      { type: 'tool_search_output', call_id: null, tools: [], execution },
+      answer,
+    ];
+    const hosted = pair('shell_call', { action: { commands: ['x'] }, environment: { type: 'container_reference', container_id: 'k' } }, { output: [{ stdout: 'x', stderr: '', outcome: { type: 'exit', exit_code: 0 } }] });
+    for (const items of [search('server'), hosted, pair('clock_call', {}, { output: '2026-01-01T00:00:00Z' })]) {
+      expect(await check('openai-responses', items)).toMatchObject({ code: 0, err: '' });
+    }
+    for (const items of [search('client'), search()]) {
+      expectRejected(await check('openai-responses', items), '"tool_search_call", which is not read');
+    }
+  });
+
+  it('openai-responses: joins by call_id only, and lets an unfinished output through as unknown', async () => {
+    const call = { type: 'function_call', id: 'fc_1', call_id: 'a', name: 'refund', arguments: '{}' };
+    const output = { type: 'function_call_output', call_id: 'fc_1', output: BAD };
+    expectRejected(await check('openai-responses', [call, output, answer]), 'a tool result ("fc_1") whose call is not');
+    const partial = { ...output, call_id: 'a', status: 'incomplete' };
+    expect((await check('openai-responses', [call, partial, answer])).code).toBe(0);
+    expect((await check('openai-responses', [call, partial, answer], '--fail-on-unverified')).code).toBe(1);
+  });
+
+  it('langchain: joins calls and results without ids, one each', async () => {
+    const call = { type: 'ai', content: '', tool_calls: [{ id: null, name: 'refund', args }] };
+    const result = { type: 'tool', content: BAD, tool_call_id: null };
+    expect((await check('langchain', [call, result])).code).toBe(1);
+    expectRejected(await check('langchain', [call, { ...result, content: OK }, result]), 'item 3 has a tool result (without an id)');
+  });
+
+  it('ai-sdk: refuses the denial of a call that is not there', async () => {
+    const denial = { role: 'tool', content: [{ type: 'tool-approval-response', approvalId: 'p', approved: false }] };
+    const call = { type: 'tool-call', ...sdkCall };
+    const request = { type: 'tool-approval-request', approvalId: 'p', toolCallId: 'a' };
+    expect((await check('ai-sdk', [{ role: 'assistant', content: [call, request] }, denial])).code).toBe(1);
+    expectRejected(await check('ai-sdk', [{ role: 'assistant', content: [call] }, denial]), 'item 2 has a tool result');
+  });
+
+  it('ai-sdk: refuses a step whose toolCalls or toolResults are not all in its content', async () => {
+    const call = { type: 'tool-call', ...sdkCall };
+    const result = { type: 'tool-result', ...sdkCall, output: { success: true } };
+    const step = { content: [call, result], toolCalls: [call], toolResults: [result] };
+    expect(await check('ai-sdk', [step])).toMatchObject({ code: 0, err: '' });
+    const lost = { ...sdkCall, toolCallId: 'b' };
+    for (const [key, value] of [
+      ['toolCalls', [call, lost]],
+      ['toolCalls', [call, call]],
+      ['toolCalls', { a: call }],
+      ['toolResults', [result, { ...lost, output: { success: false } }]],
+      ['toolResults', [{ ...result, output: { success: false } }]],
+      ['toolResults', ['x']],
+    ] as const) {
+      expectRejected(await check('ai-sdk', [{ ...step, [key]: value }]), `its "${key}" are not all in its "content"`);
+    }
+    expectRejected(await check('ai-sdk', [{ content: [], toolResults: [result] }]), '"toolResults"');
+    expectRejected(await check('ai-sdk', [{ role: 'assistant', content: 'x', toolResults: [result] }]), '"toolResults" is not read');
   });
 
   it('openai-responses: does not take an output with its own list for a transcript', async () => {

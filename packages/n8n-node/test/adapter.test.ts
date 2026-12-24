@@ -16,6 +16,7 @@ const config = (over: Partial<CheckConfig> = {}): CheckConfig => ({
 	failOnUnverified: false,
 	failOnUnclaimedEffects: false,
 	failOnRepeatedCalls: false,
+	allowRecoveredCalls: false,
 	...over,
 });
 
@@ -490,6 +491,39 @@ describe('checkItem, strict mode', () => {
 		expect(wrong.summary).toBe(
 			'Not verified: could not read claims from "output.actions": it is not a list.',
 		);
+	});
+});
+
+describe('checkItem, recovered calls', () => {
+	const call = (id: string, toolInput: object, ok: boolean, args: object | null = toolInput) =>
+		step('refund', [{ success: ok }], {
+			toolInput,
+			toolCallId: id,
+			messageLog: args ? [{ tool_calls: [{ id, name: 'refund', args }] }] : [],
+		});
+	const run = (allowRecoveredCalls: boolean, ...intermediateSteps: unknown[]) =>
+		checkItem({ intermediateSteps }, config({ allowRecoveredCalls }));
+
+	it('lists a failed call that was retried, and passes it only when asked', () => {
+		const steps = [call('a', { amount: 20 }, false), call('b', { amount: 20 }, true)];
+		const off = run(false, ...steps);
+		expect(off.verdict).toMatchObject({ ok: false, recoveredCalls: [{ id: 'step-0' }] });
+		expect(off.summary).toBe('Not verified: failed calls: refund (a retry succeeded).');
+		expect(run(true, ...steps).verdict).toMatchObject({
+			ok: true,
+			failedCalls: [{ id: 'step-0' }],
+			recoveredCalls: [{ id: 'step-0' }],
+		});
+	});
+
+	it('needs the message log, which shows whether the id was the same', () => {
+		const other = [
+			call('a', { amount: 20 }, false, { id: 7, amount: 20 }),
+			call('b', { amount: 20 }, true, { id: 8, amount: 20 }),
+		];
+		expect(run(true, ...other).verdict).toMatchObject({ ok: false, recoveredCalls: [] });
+		const unlogged = [call('a', { amount: 20 }, false, null), call('b', { amount: 20 }, true, null)];
+		expect(run(true, ...unlogged).verdict).toMatchObject({ ok: false, recoveredCalls: [] });
 	});
 });
 

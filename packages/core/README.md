@@ -100,8 +100,8 @@ Paths look like `data.status` or `items[0].id`. If the rule is not met, the call
 failed.
 
 `effect: 'read'` marks a tool that changes nothing. Its calls are left out of
-`failedCalls`, `undeterminedCalls`, `unclaimedEffects` and `repeatedCalls`. Any
-other tool is treated as one that changes something.
+`failedCalls`, `recoveredCalls`, `undeterminedCalls`, `unclaimedEffects` and
+`repeatedCalls`. Any other tool is treated as one that changes something.
 
 ## Claimed arguments
 
@@ -152,6 +152,54 @@ console.log(ok, repeatedCalls.map((call) => call.id));
 ```text
 false [ 'call-2' ]
 ```
+
+## Recovered calls
+
+A failed call is **recovered** when a later call to the same tool with the same
+recorded input succeeded. `recoveredCalls` lists these calls. They stay in
+`failedCalls` and fail the verdict, unless you allow them:
+
+```ts
+import { summarize, verify } from '@onrecord/core';
+
+const refund = (id: string, order: string, success: boolean) => ({
+  id,
+  tool: 'stripe_refund',
+  input: { order, amount: 20 },
+  output: { success },
+});
+const options = { allowRecoveredCalls: true };
+
+const retried = [refund('call-1', 'A', false), refund('call-2', 'A', true)];
+console.log(summarize(verify({ claims: [], receipts: retried })));
+console.log(summarize(verify({ claims: [], receipts: retried, options })));
+
+const otherOrder = [refund('call-1', 'A', false), refund('call-2', 'B', true)];
+console.log(summarize(verify({ claims: [], receipts: otherOrder, options })));
+```
+
+```text
+Not verified: failed calls: stripe_refund (a retry succeeded).
+Verified: failed calls: stripe_refund (a retry succeeded).
+Not verified: failed calls: stripe_refund.
+```
+
+**A retry can do the action twice.** A call that failed with a timeout may still
+have had its effect. The option covers every tool in the run, so turn it on only
+if a second call does no harm, for example because the tools use an idempotency
+key, or check the result yourself.
+
+- A retry with corrected arguments, `"20 usdd"` and then `"20 usd"`, is not
+  recovered. The record cannot tell it from a different action, such as a refund
+  for another order.
+- Receipts must be in the order the calls were made.
+- A call whose input was not recorded, or may lack one of the
+  `unrecordedArguments`, is never recovered and recovers nothing.
+- One success recovers every earlier failure of the same action. It still
+  supports only one claim: a second claim gets the failed call, and fails.
+- With `confirm`, the retry must be confirmed if its tool has a probe. A call
+  whose own probe answered `absent` is never recovered, because its effect may be
+  there but differ from what was asked.
 
 ## Adapters
 
@@ -261,7 +309,7 @@ said it succeeded) or `confirmed` (a probe found the effect).
 - a claim is `failed`;
 - `missingRequired` is not empty: a required tool was never called, or only failed;
 - `failedCalls` is not empty: a call that is not marked `read` failed, claimed or
-  not. A failed call counts even if a retry then succeeded;
+  not. With `allowRecoveredCalls`, those also in `recoveredCalls` do not count;
 - an option is on and what it looks for is there:
 
 | Option | Looks for |

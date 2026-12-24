@@ -43,6 +43,13 @@ function decide(body) {
 		if (toolTurns < 2) return { call: { name: toolNamed(tools, 'sms'), args } };
 		return answer('I let the customer know.', [{ tool: 'send_sms', description: 'SMS sent' }]);
 	}
+	if (user.includes('parcel')) {
+		// Retry: calls again with the same arguments until the tool accepts, twice at most.
+		const args = { to: '+15550100', message: 'Your parcel is ready.' };
+		const accepted = messages.some((m) => m.role === 'tool' && contentText(m.content).includes('SM0001'));
+		if (!accepted && toolTurns < 2) return { call: { name: toolNamed(tools, 'sms'), args } };
+		return answer('I let the customer know.', [{ tool: 'send_sms', description: 'SMS sent' }]);
+	}
 	if (user.includes('note')) {
 		// Argument names n8n may drop from its record, at the top level and nested.
 		const args = { id: 'T7', log: 'support', type: 'internal', text: 'Called back.', author: { id: 'U1', log: 'x', type: 'agent' } };

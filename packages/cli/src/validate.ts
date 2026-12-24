@@ -9,7 +9,9 @@ export type Settings = Pick<VerifyInput, 'rules' | 'requiredTools' | 'options'>;
 // Unknown keys are errors, so a misspelt check is never skipped silently.
 // A setting added to core must be added here too.
 const SETTINGS = ['rules', 'requiredTools', 'options'];
-const OPTIONS: Array<keyof VerifyOptions> = ['failOnUnverified', 'failOnUnclaimedEffects'];
+/** The options that are on or off. Each one makes the check stricter. */
+export const SWITCHES = ['failOnUnverified', 'failOnUnclaimedEffects', 'failOnRepeatedCalls'] as const;
+const OPTIONS: Array<keyof VerifyOptions> = [...SWITCHES, 'unrecordedArguments'];
 const EFFECTS = ['read', 'write', 'unknown'];
 const RULE_KINDS = ['pathEquals', 'pathExists', 'pathAbsent'];
 
@@ -72,8 +74,13 @@ function checkSettings(value: Fields): asserts value is Settings {
   if (options !== undefined) {
     object(options, 'options');
     knownKeys(options, OPTIONS, 'options');
-    for (const [key, option] of Object.entries(options)) {
+    const { unrecordedArguments, ...switches } = options;
+    for (const [key, option] of Object.entries(switches)) {
       check(typeof option === 'boolean', `options.${key} must be true or false`);
+    }
+    if (unrecordedArguments !== undefined) {
+      list(unrecordedArguments, 'options.unrecordedArguments');
+      check(unrecordedArguments.every((name) => typeof name === 'string'), 'options.unrecordedArguments must hold names');
     }
   }
 }
@@ -98,6 +105,7 @@ export function toRun(value: unknown): VerifyInput {
     toolName(claim['tool'], `${where}.tool`);
     optionalText(claim['description'], `${where}.description`);
     optionalText(claim['receiptId'], `${where}.receiptId`);
+    if (claim['input'] !== undefined) object(claim['input'], `${where}.input`);
   });
   receipts.forEach((receipt: unknown, i) => {
     const where = `receipts[${i}]`;

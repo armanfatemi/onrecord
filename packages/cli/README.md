@@ -49,7 +49,8 @@ Each file holds one run, a JSON array of runs, or JSONL (one run per line). Use
 ```
 
 - `claims` and `receipts` are required. Use `[]` for `claims` when the agent
-  claimed nothing. `rules`, `requiredTools` and `options` are optional.
+  claimed nothing. A claim can carry `input`, the arguments the agent says it
+  used; they are compared with the call's `input`. `rules`, `requiredTools` and `options` are optional.
 - Unknown keys in a run, rule or option are errors, so a misspelt check is not
   skipped silently. Extra keys inside a claim or receipt are ignored.
 - A run with empty `claims` and `receipts` is verified, because nothing failed.
@@ -63,6 +64,7 @@ Each file holds one run, a JSON array of runs, or JSONL (one run per line). Use
 | `--require <tool>` | The tool must have a successful call in every run. Repeatable |
 | `--fail-on-unverified` | Fail when it is unknown whether a call succeeded |
 | `--fail-on-unclaimed-effects` | Fail when a successful action was not claimed |
+| `--fail-on-repeated-calls` | Fail when an action was repeated with the same arguments after a call that did not fail |
 | `--json` | Print results as JSON |
 | `-h`, `--help` | Show help |
 | `--version` | Show the version |
@@ -86,7 +88,8 @@ loosen the config:
 - `rules`: both apply. For the same tool, the config's rule replaces the run's.
 - `requiredTools`: the config, the run and `--require` add up.
 - `options`: on when the config, the run or a flag turns it on. `false` never
-  switches off another's `true`.
+  switches off another's `true`. `unrecordedArguments` in the config replaces
+  the run's.
 
 Tool names match as in core: ignoring case, spaces, `_` and `-`.
 
@@ -131,6 +134,7 @@ unusable file, and the exit code is 2. A file with no runs and a run without a
       ],
       "undeterminedCalls": [],
       "unclaimedEffects": [],
+      "repeatedCalls": [],
       "missingRequired": [],
       "unverifiedRequired": []
     }
@@ -145,7 +149,7 @@ unusable file, and the exit code is 2. A file with no runs and a run without a
 - The other lists have the same meaning as in core's `Verdict`. They can be
   non-empty in a verified run when no option makes them fail.
 - Tool inputs and outputs are left out, but a reason can quote a short part of
-  an output, such as an error message.
+  one, such as an error message or an argument that differs from the claim.
 
 `schemaVersion` changes when a field is removed or changes meaning. New fields
 can appear without a new version. The wording of `summary` and `reasons` is for

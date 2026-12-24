@@ -162,6 +162,36 @@ describe('flags', () => {
     expect(out).toContain('- Call step-0: send_sms succeeded, but no claim mentions it.');
   });
 
+  it('compares claimed arguments with the recorded call', async () => {
+    const call = { ...receipt('refund', { success: true }), input: { amount: 50 } };
+    const { code, out } = await run(['check', file({ claims: [{ tool: 'refund', input: { amount: 20 } }], receipts: [call] })]);
+    expect(code).toBe(1);
+    expect(out).toContain('refund was called with amount: 50, but the claim says amount: 20.');
+    expect((await run(['check', file({ claims: [{ tool: 'refund', input: { amount: 50 } }], receipts: [call] })])).code).toBe(0);
+    expectRejected(await run(['check', file({ claims: [{ tool: 'refund', input: 20 }], receipts: [call] })]), 'claims[0].input');
+  });
+
+  it('--fail-on-repeated-calls', async () => {
+    const call = { ...receipt('send_sms', { success: true }), input: { to: 'a' } };
+    const name = file({ claims: [], receipts: [call, { ...call, id: 'step-1' }] });
+    expect((await run(['check', name])).code).toBe(0);
+    const { code, out } = await run(['check', name, '--fail-on-repeated-calls']);
+    expect(code).toBe(1);
+    expect(out).toContain('Call step-1: send_sms was called again with the same arguments.');
+  });
+
+  it('takes unrecordedArguments from the config over those of the run', async () => {
+    const lost = {
+      claims: [{ tool: 'get', input: { id: 'x' } }],
+      receipts: [{ ...receipt('get', { success: true }), input: { a: 1 } }],
+      options: { unrecordedArguments: ['id'] },
+    };
+    expect((await run(['check', file(lost)])).code).toBe(0);
+    const config = file({ options: { unrecordedArguments: [] } });
+    expect((await run(['check', file(lost), '--config', config])).code).toBe(1);
+    expectRejected(await run(['check', file(good), '--config', file({ options: { unrecordedArguments: 'id' } })]), 'must be a list');
+  });
+
   it('--help and --version exit 0', async () => {
     for (const args of [['--help'], ['check', '--help'], ['-h']]) {
       const { code, out } = await run(args);
@@ -326,6 +356,7 @@ describe('--json', () => {
           failedCalls: [{ id: 'step-0', tool: 'stripe_refund', reason: failed }],
           undeterminedCalls: [{ id: 'step-2', tool: 'send_mail', reason: unknown }],
           unclaimedEffects: [{ id: 'step-1', tool: 'send_sms', reason: 'send_sms responded with success: true.' }],
+          repeatedCalls: [],
           missingRequired: ['log_ticket'],
           unverifiedRequired: ['send_mail'],
         },

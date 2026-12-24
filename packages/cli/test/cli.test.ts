@@ -165,7 +165,21 @@ describe('flags', () => {
     expect((await run(['check', name])).code).toBe(0);
     const { code, out } = await run(['check', name, '--fail-on-repeated-calls']);
     expect(code).toBe(1);
-    expect(out).toContain('Call step-1: send_sms was called again with the same arguments.');
+    expect(out).toContain('Call step-1: send_sms was called again for the same action.');
+  });
+
+  it('compares only the arguments in a rule\'s identity', async () => {
+    const call = (step: number, success: boolean, note: string) => ({
+      ...receipt('refund', { success }, `step-${step}`),
+      input: { order: 7, note },
+    });
+    const name = file({ claims: [], receipts: [call(0, false, 'a'), call(1, true, 'b'), call(2, true, 'c')] });
+    const config = file({ rules: [{ tool: 'refund', identity: ['order'] }] });
+    expect((await run(['check', name, '--allow-recovered-calls'])).code).toBe(1);
+    expect((await run(['check', name, '--allow-recovered-calls', '--config', config])).code).toBe(0);
+    const { code, out } = await run(['check', name, '--allow-recovered-calls', '--fail-on-repeated-calls', '--config', config]);
+    expect(code).toBe(1);
+    expect(out).toContain('Call step-2: refund was called again for the same action.');
   });
 
   it('takes unrecordedArguments from the config over those of the run', async () => {
@@ -240,6 +254,9 @@ describe('--config', () => {
     ['a non-boolean option', () => file({ options: { failOnUnverified: 'true' } }), /must be true or false/],
     ['an unknown rule kind', () => file({ rules: [{ tool: 'a', success: { kind: 'x', path: 'a' } }] }), /success\.kind/],
     ['an empty rule path', () => file({ rules: [{ tool: 'a', success: { kind: 'pathExists', path: '.' } }] }), /success\.path/],
+    ['an identity that is not a list', () => file({ rules: [{ tool: 'a', identity: 'order' }] }), /rules\[0\]\.identity must be a list/],
+    ['an empty identity', () => file({ rules: [{ tool: 'a', identity: [] }] }), /rules\[0\]\.identity must name/],
+    ['an empty path in an identity', () => file({ rules: [{ tool: 'a', identity: ['order', '.'] }] }), /rules\[0\]\.identity must name/],
     ['pathEquals without a value', () => file({ rules: [{ tool: 'a', success: { kind: 'pathEquals', path: 'a' } }] }), /success\.value/],
   ])('rejects %s', async (_, config, message) => {
     expectRejected(await run(['check', file(good), '--config', config()]), message);

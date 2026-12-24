@@ -57,7 +57,7 @@ Each file holds one run, a JSON array of runs, or JSONL (one run per line). Use
   Use `--require` to fail an agent that did nothing.
 
 The rest of this page calls this form `onrecord`. For saved agent messages, see
-[Agent transcripts](#agent-transcripts).
+[Agent transcripts](#agent-transcripts). For OpenTelemetry, see [Traces](#traces).
 
 ## Agent transcripts
 
@@ -188,12 +188,89 @@ finds a tool call in it, so it gives the same result with each.
 What is read from each format, and what is not, such as tools the provider runs
 itself, is in [`docs/adapters.md`](../../docs/adapters.md).
 
+## Traces
+
+`--format otel` reads OpenTelemetry traces. Each trace is one run:
+
+```
+$ onrecord check traces.jsonl --format otel --require stripe_refund
+PASS  traces.jsonl#1 (trace 5b8efff798038103d269b633813fc60c): Verified: nothing failed.
+FAIL  traces.jsonl#2 (trace 7c1f0a92be5d4e6f8a3b2c1d0e9f8a7b): Not verified
+      - Required tool stripe_refund: no successful call.
+
+2 runs: 1 verified, 1 not verified.
+14 traces skipped: no model, agent or tool span.
+```
+
+A file holds one of these:
+
+- OTLP/JSON (`{ "resourceSpans": [...] }`), or a list of such exports;
+- JSONL with one export per line, as the OpenTelemetry Collector's file exporter
+  writes it. Lines with metrics or logs are ignored;
+- a list of spans, or JSONL with one span per line. For the indented output of
+  Python's console exporter, run `jq -s . spans.txt` first.
+
+```json
+{
+  "resourceSpans": [{ "scopeSpans": [{ "spans": [{
+    "traceId": "5b8efff798038103d269b633813fc60c",
+    "spanId": "eee19b7ec3c1b174",
+    "name": "execute_tool stripe_refund",
+    "startTimeUnixNano": "1798131351664000000",
+    "attributes": [
+      { "key": "gen_ai.operation.name", "value": { "stringValue": "execute_tool" } },
+      { "key": "gen_ai.tool.name", "value": { "stringValue": "stripe_refund" } },
+      { "key": "gen_ai.tool.call.id", "value": { "stringValue": "a" } },
+      { "key": "gen_ai.tool.call.result", "value": { "stringValue": "{\"success\":false}" } }
+    ]
+  }] }] }]
+}
+```
+
+- A trace can be split across the lines of a file: spans are grouped over the
+  whole file. They are not grouped across files, so join rotated files first
+  (`cat traces*.jsonl | onrecord check - --format otel`).
+- Runs are numbered by start time.
+- Tool results are often not recorded. Such a call is not a failure, but its
+  success is unknown: use `--fail-on-unverified` to fail it. Which tool spans are
+  read, and how to record results, is in
+  [`docs/adapters.md`](../../docs/adapters.md#opentelemetry-traces).
+
+### Traces without a tool call
+
+- **With a model or agent span**, the trace is a run in which the agent called
+  nothing, like a transcript without tool calls. It passes unless you use
+  `--require`. An attribute that starts with `gen_ai.`, `openinference.`, `ai.`,
+  `llm.` or `traceloop.` marks such a span.
+- **Without one**, such as a plain HTTP request, the trace is not an agent's run.
+  It is not checked, and `--require` does not apply to it. The last line, and
+  `total.skippedTraces` in `--json`, say how many there were. If a file has only
+  such traces, the exit code is 2.
+
+So an agent whose model calls are not traced, and which calls no tool, is only
+counted as skipped. Trace the model or the agent too, not just the tools.
+
+### Claims and traces
+
+`--claims` cannot be used with `--format otel` (exit code 2). Traces have no fixed
+place for the agent's answer, and often leave it out. Use `--require`, rules and
+the `--fail-on` flags. To check claims against a trace, write a file in the
+[`onrecord` form](#input) with receipts from `receiptsFromOTel`.
+
+### Which traces are refused
+
+The exit code is 2 when any part of the file is not a span or an export, when a
+span has no trace id, and for OTLP with snake_case names (`resource_spans`),
+protobuf or compressed files. The same goes for tool spans in a form that is not
+read: those of OpenLLMetry (`traceloop.span.kind` = `tool`) and those that name a
+tool but not the operation, unless they also follow a convention that is read.
+
 ## Options
 
 | Option | Effect |
 | --- | --- |
-| `--format <name>` | What the files hold: `onrecord` (default) or a [transcript format](#agent-transcripts) |
-| `--claims <path>` | Where a transcript holds the agent's [claims](#claims-in-a-transcript) |
+| `--format <name>` | What the files hold: `onrecord` (default), a [transcript format](#agent-transcripts) or [`otel`](#traces) |
+| `--claims <path>` | Where a transcript holds the agent's [claims](#claims-in-a-transcript). Not for traces |
 | `--config <file>` | Shared `rules`, `requiredTools` and `options`, see below |
 | `--require <tool>` | The tool must have a successful call in every run. Repeatable |
 | `--fail-on-unverified` | Fail when it is unknown whether a call succeeded |
@@ -237,8 +314,8 @@ Tool names match as in core: ignoring case, spaces, `_` and `-`.
 
 If any file is unusable, no run is reported: stdout is empty, stderr names each
 unusable file, and the exit code is 2. A file with no runs, a run without a
-`receipts` list and a transcript its format does not recognise count as unusable,
-never as a pass.
+`receipts` list and a transcript or trace its format does not recognise count as
+unusable, never as a pass.
 
 ## JSON output
 
@@ -278,6 +355,8 @@ never as a pass.
 ```
 
 - `file` is the path as given, `-` for stdin. `run` counts from 1 in each file.
+- With `--format otel`, each run also has a `traceId`, and `total` has
+  `skippedTraces`, see [Traces](#traces).
 - `reasons` says why the run is not verified. It is empty when `ok` is true.
 - `status` is `verified`, `unverified` or `failed`. `evidence` is `none`,
   `called` or `accepted`. `description` and `receiptId` can be absent.
@@ -292,7 +371,11 @@ people and can change.
 
 ## GitHub Actions
 
-Until the package is on npm, the workflow builds it from source:
+> **Not yet run on GitHub.** The action's steps were run by hand on macOS and in
+> a Linux container, the way a runner starts them, but never by GitHub Actions
+> itself.
+
+[`action.yml`](../../action.yml) builds the command from source and runs it:
 
 ```yaml
 name: Agent runs
@@ -304,31 +387,46 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: armanfatemi/onrecord@main # better: a commit SHA
         with:
-          repository: armanfatemi/onrecord
-          ref: main # better: a commit SHA
-          path: .onrecord
-          # While that repository is private, also set `token` to one that can read it.
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci --ignore-scripts && npm run build -w @onrecord/core -w @onrecord/cli
-        working-directory: .onrecord
-      - run: node .onrecord/packages/cli/bin/onrecord.js check runs/*.json --config onrecord.json
+          files: runs/*.json
+          config: onrecord.json
 ```
+
+While the onrecord repository is private, only the owner's other private
+repositories can use it, after access is turned on in its Actions settings.
+
+| Input | Meaning |
+| --- | --- |
+| `files` | Required. Glob patterns, one per line |
+| `format` | As `--format`. Default: `onrecord` |
+| `config` | As `--config` |
+| `require` | As `--require`. One tool per line |
+| `fail-on-unverified`, `fail-on-unclaimed-effects`, `fail-on-repeated-calls` | `true` or `false` (default) |
+
+- Paths start at the root of the workspace. A pattern without a match fails the
+  step with exit code 2. `**` needs Bash 4 or newer, which macOS does not come
+  with. `*` does not match names that start with a dot.
+- The step fails with the [exit code](#exit-codes) of the command.
+- It uses the job's Node.js, which must be 20 or newer.
+- For `--claims` or `--json`, run the command yourself in a later step. The
+  output `cli` holds its path, as shown below.
 
 ### Failing runs as regression tests
 
 A recorded run does not change, so a run that failed keeps failing. Save it to
-make sure your config still catches it, one run per file, and expect exit code 1:
+make sure your config still catches it, one run per file, and expect exit code 1.
+Give the step above `id: onrecord` and add:
 
-```bash
-for file in regressions/*.json; do
-  code=0
-  node .onrecord/packages/cli/bin/onrecord.js check "$file" --config onrecord.json || code=$?
-  test "$code" -eq 1 || { echo "$file: expected exit code 1, got $code"; exit 1; }
-done
+```yaml
+      - env:
+          ONRECORD: ${{ steps.onrecord.outputs.cli }}
+        run: |
+          for file in regressions/*.json; do
+            code=0
+            node "$ONRECORD" check "$file" --config onrecord.json || code=$?
+            test "$code" -eq 1 || { echo "$file: expected exit code 1, got $code"; exit 1; }
+          done
 ```
 
 To test a fix in the agent, record the same task again and check the new run

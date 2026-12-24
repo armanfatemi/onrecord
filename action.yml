@@ -1,0 +1,48 @@
+name: onrecord
+description: Check recorded AI agent runs, did the actions the agent claims actually happen?
+inputs:
+  files:
+    description: Files to check, as glob patterns, one per line. Each pattern must match a file.
+    required: true
+  format:
+    description: What the files hold, for example onrecord, openai-chat or otel. See packages/cli/README.md.
+    default: onrecord
+  config:
+    description: File with shared rules, requiredTools and options (JSON).
+    default: ''
+  require:
+    description: Tools that must have a successful call in every run, one per line.
+    default: ''
+  fail-on-unverified:
+    description: Fail when it is unknown whether a call succeeded (true or false).
+    default: 'false'
+  fail-on-unclaimed-effects:
+    description: Fail when a successful action was not claimed (true or false).
+    default: 'false'
+  fail-on-repeated-calls:
+    description: Fail when an action was repeated with the same arguments (true or false).
+    default: 'false'
+outputs:
+  cli:
+    description: Path of the onrecord command, to run with node in later steps.
+    value: ${{ steps.build.outputs.cli }}
+runs:
+  using: composite
+  steps:
+    # Nothing is on npm yet, so the command is built from this checkout.
+    - name: Build onrecord
+      id: build
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/scripts/action-build.sh"
+    # Inputs go through the environment. In "run" they would become shell code.
+    - name: Check agent runs
+      shell: bash
+      env:
+        ONRECORD_FILES: ${{ inputs.files }}
+        ONRECORD_FORMAT: ${{ inputs.format }}
+        ONRECORD_CONFIG: ${{ inputs.config }}
+        ONRECORD_REQUIRE: ${{ inputs.require }}
+        ONRECORD_FAIL_ON_UNVERIFIED: ${{ inputs.fail-on-unverified }}
+        ONRECORD_FAIL_ON_UNCLAIMED_EFFECTS: ${{ inputs.fail-on-unclaimed-effects }}
+        ONRECORD_FAIL_ON_REPEATED_CALLS: ${{ inputs.fail-on-repeated-calls }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action-check.sh"

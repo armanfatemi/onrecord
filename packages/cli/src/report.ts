@@ -8,7 +8,7 @@ import {
   type EvidenceLevel,
   type Receipt,
 } from '@onrecord/core';
-import { displayName } from './input.js';
+import { displayName, type RecordedRun } from './input.js';
 import type { MergedInput } from './merge.js';
 import { clean, printableJson } from './text.js';
 
@@ -26,6 +26,8 @@ type ClaimReport = {
 export type RunReport = {
   file: string;
   run: number;
+  /** Only for formats that hold traces. */
+  traceId?: string;
   ok: boolean;
   summary: string;
   /** Why the run is not verified. Empty when `ok` is true. */
@@ -73,7 +75,7 @@ function reasonsFor(report: Omit<RunReport, 'reasons'>, options: MergedInput['op
   return reasons.length > 0 ? reasons : [report.summary];
 }
 
-export function checkRun(file: string, run: number, input: MergedInput): RunReport {
+export function checkRun({ file, run, traceId }: Omit<RecordedRun, 'input'>, input: MergedInput): RunReport {
   const verdict = verify(input);
   const callReport = (receipt: Receipt): CallReport => {
     const rule = input.rules.find((r) => normalizeToolName(r.tool) === normalizeToolName(receipt.tool));
@@ -83,6 +85,7 @@ export function checkRun(file: string, run: number, input: MergedInput): RunRepo
   const report = {
     file,
     run,
+    ...(traceId === undefined ? {} : { traceId }),
     ok,
     summary: summarize(verdict),
     claims: verdict.claims.map(claimReport),
@@ -103,17 +106,23 @@ const totals = (reports: RunReport[]) => {
 
 export const allVerified = (reports: RunReport[]): boolean => reports.length > 0 && reports.every((r) => r.ok);
 
-export const toJson = (reports: RunReport[]): string =>
-  `${printableJson({ schemaVersion: 1, ok: allVerified(reports), total: totals(reports), runs: reports })}\n`;
+/** `skippedTraces` is undefined for formats that do not hold traces. */
+export const toJson = (reports: RunReport[], skippedTraces?: number): string => {
+  const total = { ...totals(reports), ...(skippedTraces === undefined ? {} : { skippedTraces }) };
+  return `${printableJson({ schemaVersion: 1, ok: allVerified(reports), total, runs: reports })}\n`;
+};
 
-export function toText(reports: RunReport[]): string {
+export function toText(reports: RunReport[], skippedTraces = 0): string {
   const severalIn = new Set(reports.filter((r) => r.run > 1).map((r) => r.file));
   const lines = reports.flatMap((r) => {
-    const name = clean(displayName(r.file)) + (severalIn.has(r.file) ? `#${r.run}` : '');
+    const name = clean(displayName(r.file)) + (severalIn.has(r.file) ? `#${r.run}` : '') + (r.traceId === undefined ? '' : ` (trace ${clean(r.traceId)})`);
     if (r.ok) return [`PASS  ${name}: ${clean(r.summary)}`];
     return [`FAIL  ${name}: Not verified`, ...r.reasons.map((reason) => `      - ${clean(reason)}`)];
   });
   const { runs, verified, notVerified } = totals(reports);
   lines.push('', `${runs} ${runs === 1 ? 'run' : 'runs'}: ${verified} verified, ${notVerified} not verified.`);
+  if (skippedTraces > 0) {
+    lines.push(`${skippedTraces} ${skippedTraces === 1 ? 'trace' : 'traces'} skipped: no model, agent or tool span.`);
+  }
   return `${lines.join('\n')}\n`;
 }

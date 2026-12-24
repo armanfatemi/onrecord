@@ -34,6 +34,7 @@ export type RunReport = {
   failedCalls: CallReport[];
   undeterminedCalls: CallReport[];
   unclaimedEffects: CallReport[];
+  repeatedCalls: CallReport[];
   missingRequired: string[];
   unverifiedRequired: string[];
 };
@@ -64,6 +65,9 @@ function reasonsFor(report: Omit<RunReport, 'reasons'>, options: MergedInput['op
     ...(options.failOnUnclaimedEffects === true
       ? report.unclaimedEffects.map((call) => `Call ${call.id}: ${call.tool} succeeded, but no claim mentions it.`)
       : []),
+    ...(options.failOnRepeatedCalls === true
+      ? report.repeatedCalls.map((call) => `Call ${call.id}: ${call.tool} was called again with the same arguments.`)
+      : []),
   ];
   // Core failed the run for a cause this list does not know about.
   return reasons.length > 0 ? reasons : [report.summary];
@@ -85,6 +89,7 @@ export function checkRun(file: string, run: number, input: MergedInput): RunRepo
     failedCalls: verdict.failedCalls.map(callReport),
     undeterminedCalls: verdict.undeterminedCalls.map(callReport),
     unclaimedEffects: verdict.unclaimedEffects.map(callReport),
+    repeatedCalls: verdict.repeatedCalls.map(callReport),
     missingRequired,
     unverifiedRequired,
   };

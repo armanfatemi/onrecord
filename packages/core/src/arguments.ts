@@ -52,6 +52,16 @@ export function sameInput(a: unknown, b: unknown): boolean {
   }
 }
 
+/**
+ * True when two plain inputs are the same, or could be: arguments named in
+ * `unrecorded` that `partial` lacks are not counted as a difference.
+ */
+export function maySameInput(full: unknown, partial: unknown, unrecorded: ReadonlySet<string>): boolean {
+  if (!isObject(full) || !isObject(partial)) return sameInput(full, partial);
+  const known = Object.entries(full).filter(([key]) => !unrecorded.has(key) || Object.hasOwn(partial, key));
+  return sameInput(Object.fromEntries(known), partial);
+}
+
 /** How many separate values the claim names. More values make a more specific claim. */
 export function countValues(value: unknown): number {
   try {

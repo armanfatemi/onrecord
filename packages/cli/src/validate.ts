@@ -50,10 +50,14 @@ const optionalText = (value: unknown, where: string): void =>
 
 function checkRule(rule: unknown, where: string): asserts rule is ToolRule {
   object(rule, where);
-  knownKeys(rule, ['tool', 'effect', 'success'], where);
+  knownKeys(rule, ['tool', 'effect', 'success', 'identity'], where);
   toolName(rule['tool'], `${where}.tool`);
-  const { effect, success } = rule;
+  const { effect, success, identity } = rule;
   check(effect === undefined || EFFECTS.includes(effect as string), `${where}.effect must be one of ${EFFECTS.join(', ')}`);
+  if (identity !== undefined) {
+    list(identity, `${where}.identity`);
+    check(identity.length > 0 && identity.every(isPath), `${where}.identity must name at least one argument, and no empty ones`);
+  }
   if (success === undefined) return;
   object(success, `${where}.success`);
   knownKeys(success, ['kind', 'path', 'value'], `${where}.success`);

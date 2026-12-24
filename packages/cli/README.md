@@ -287,6 +287,7 @@ tool but not the operation, unless they also follow a convention that is read.
 {
   "rules": [
     { "tool": "send_sms", "success": { "kind": "pathExists", "path": "sid" } },
+    { "tool": "stripe_refund", "identity": ["order"] },
     { "tool": "search_orders", "effect": "read" }
   ],
   "requiredTools": ["send_sms"],
@@ -302,6 +303,11 @@ loosen the config:
 - `options`: on when the config, the run or a flag turns it on. `false` never
   switches off another's `true`. `allowRecoveredCalls` and
   `unrecordedArguments` in the config replace the run's.
+
+A rule's `identity` lists the arguments that tell one action from another. Calls
+that agree on them count as the same action for `--allow-recovered-calls` and
+`--fail-on-repeated-calls`, even if other arguments differ. Without it, all
+arguments must be the same. See [core's README](../core/README.md#the-same-action).
 
 Tool names match as in core: ignoring case, spaces, `_` and `-`.
 

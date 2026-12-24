@@ -1,6 +1,7 @@
 # What was tested, and how
 
-Last run: 2026-12-10, at the commit that adds this file.
+Last run: 2026-12-24. Everything here is covered by `npm run check`, except the
+n8n runs, which need an installed n8n.
 
 ## Automated checks
 
@@ -9,24 +10,28 @@ Last run: 2026-12-10, at the commit that adds this file.
 | `npm run typecheck` | clean |
 | `npm run lint` | clean |
 | `npm run build` | core compiled; node compiled and bundled into one file whose only `require` is `n8n-workflow` |
-| `npm test` | core: 80 tests pass. node: 29 tests pass |
+| `npm test` | all tests of every package pass |
 
-The node tests include the four agent outputs captured from n8n
+The node tests include the agent outputs captured from n8n
 (`fixtures/n8n-2.50.9/`).
 
 ## M2 acceptance: example workflows in a local n8n
 
 `integration/run.mjs` does the following, with `n8n` 2.50.9 (npm) on Node.js
-24.24.0:
+24.16.0:
 
 1. Packs `packages/n8n-node` with `npm pack` and installs the tarball into a
    fresh n8n user folder under `.n8n/nodes`, the place n8n keeps community
    packages.
 2. Starts `integration/mock-model.mjs`, a scripted OpenAI-compatible endpoint,
    and imports an OpenAI credential that points at it.
-3. Imports each file in `examples/` unchanged apart from the credential id,
-   runs it with `n8n execute`, and checks which of the two nodes wired to
-   Verify Agent's outputs received the item.
+3. Imports each file in `examples/` and `integration/workflows/`, unchanged
+   apart from its id and the credential id.
+4. Runs each with `n8n execute`, up to four at a time, each in its own copy of
+   the user folder. Checks which of the two nodes wired to Verify Agent's
+   outputs received the item, and that the summary gives the expected reason.
+
+The 7 workflows take about 50 seconds together, 30 of them for the setup.
 
 Result:
 
@@ -36,6 +41,12 @@ Result:
 | `ghost-sms-required-tool.json` | Not verified | Not verified | Not verified: no successful call to required send_sms. |
 | `strict-structured-claims.json` | Not verified | Not verified | Not verified: 1 claim failed: No call to send_sms was made in this run; 1 claim verified. |
 | `sms-verified.json` | Verified | Verified | Verified: nothing failed. |
+| `wrong-refund-amount.json` | Not verified | Not verified | Not verified: 1 claim failed: stripe_refund was called with amount: 50, but the claim says amount: 20; unclaimed actions: stripe_refund. |
+| `repeated-sms.json` | Not verified | Not verified | Not verified: repeated calls: send_sms. |
+| `argument-names.json` (not an example) | Not verified | Not verified | Not verified: 1 claim could not be confirmed. |
+
+`argument-names.json` showed that n8n drops the arguments `id`, `log` and `type`
+from `toolInput`, at the top level only. The tool itself does receive them.
 
 To repeat it, with `n8n` and Node.js 24 on `PATH`:
 

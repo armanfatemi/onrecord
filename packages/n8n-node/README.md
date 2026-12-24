@@ -76,7 +76,8 @@ Every item gets a `onrecord` field:
 ```
 
 `examples/` in the repository has importable workflows for a false success, a
-ghost SMS, strict mode, and an honest run. Each needs an OpenAI credential
+ghost SMS, strict mode, a refund of the wrong amount, an SMS sent twice, and an
+honest run. Each needs an OpenAI credential
 selected in its chat model node. The ghost examples use a system prompt that
 tells the model to skip the tool, so the failure shows up on demand.
 

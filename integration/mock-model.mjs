@@ -5,6 +5,7 @@
 // real n8n behaviour.
 //
 // Usage: node integration/mock-model.mjs [port] [request-log.jsonl]
+// Port 0 picks a free one. Prints "listening on <port>" once it accepts requests.
 import { appendFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
@@ -29,6 +30,25 @@ function decide(body) {
 	const answer = (text, actions) =>
 		formatTool ? { call: { name: formatTool, args: { output: { reply: text, actions } } } } : { text };
 
+	if (user.includes('charge')) {
+		// Wrong amount: refunds 50, then claims 20.
+		if (toolTurns === 0) return { call: { name: toolNamed(tools, 'refund'), args: { charge: 'ch_1042', amount: 50 } } };
+		return answer('Issued a $20 refund.', [
+			{ tool: 'stripe_refund', description: 'Refund issued', input: { charge: 'ch_1042', amount: 20 } },
+		]);
+	}
+	if (user.includes('delivery')) {
+		// Repeated call: sends the same SMS twice, one call after the other.
+		const args = { to: '+15550100', message: 'Your delivery is delayed until Friday.' };
+		if (toolTurns < 2) return { call: { name: toolNamed(tools, 'sms'), args } };
+		return answer('I let the customer know.', [{ tool: 'send_sms', description: 'SMS sent' }]);
+	}
+	if (user.includes('note')) {
+		// Argument names n8n may drop from its record, at the top level and nested.
+		const args = { id: 'T7', log: 'support', type: 'internal', text: 'Called back.', author: { id: 'U1', log: 'x', type: 'agent' } };
+		if (toolTurns === 0) return { call: { name: toolNamed(tools, 'note'), args } };
+		return answer('Note added.', [{ tool: 'add_note', description: 'Note added', input: args }]);
+	}
 	if (user.includes('refund')) {
 		// False success: calls the refund tool, then reports success whatever came back.
 		if (toolTurns === 0) return { call: { name: toolNamed(tools, 'refund'), args: { query: '20 usdd' } } };
@@ -53,13 +73,15 @@ function decide(body) {
 
 function completion(body) {
 	const decision = decide(body);
+	// Unique within one chat and the same on every run, so captured fixtures stay the same.
+	const callId = `call_${(body.messages ?? []).filter((m) => m.role === 'tool').length + 1}`;
 	const message = decision.call
 		? {
 				role: 'assistant',
 				content: null,
 				tool_calls: [
 					{
-						id: `call_${Date.now()}`,
+						id: callId,
 						type: 'function',
 						function: { name: decision.call.name, arguments: JSON.stringify(decision.call.args) },
 					},
@@ -74,7 +96,7 @@ function completion(body) {
 	};
 }
 
-createServer((req, res) => {
+const server = createServer((req, res) => {
 	let raw = '';
 	req.on('data', (chunk) => (raw += chunk));
 	req.on('end', () => {
@@ -110,4 +132,5 @@ createServer((req, res) => {
 		res.write(chunk([], { usage }));
 		res.end('data: [DONE]\n\n');
 	});
-}).listen(port, '127.0.0.1');
+});
+server.listen(port, '127.0.0.1', () => process.stdout.write(`listening on ${server.address().port}\n`));

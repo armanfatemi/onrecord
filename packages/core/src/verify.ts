@@ -1,4 +1,4 @@
-import { compareInput, countValues, plainInput, sameInput, type Comparison } from './arguments.js';
+import { compareInput, countValues, maySameInput, plainInput, sameInput, type Comparison } from './arguments.js';
 import { assign } from './assign.js';
 import { evaluateReceipt } from './evaluate.js';
 import type {
@@ -121,9 +121,13 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
   const results = new Array<ClaimResult>(claims.length);
 
   const unrecorded = new Set(options.unrecordedArguments);
+  const complete = new Set(options.completeReceipts);
+  const nothing = new Set<string>();
+  /** Arguments the call may have had without the record showing it. */
+  const missing = (entry: Evaluated) => (complete.has(entry.receipt.id) ? nothing : unrecorded);
   const wanted = claims.map(claimedInput);
   const compare = (i: number, entry: Evaluated): Comparison =>
-    wanted[i] === undefined ? { result: 'match' } : compareInput(wanted[i], entry.input, unrecorded);
+    wanted[i] === undefined ? { result: 'match' } : compareInput(wanted[i], entry.input, missing(entry));
 
   // Claims that name arguments go first, the most specific one leading, so a
   // claim that any call would satisfy cannot take the only call they match.
@@ -207,6 +211,12 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
     .filter((e) => e.evaluation.outcome === 'success' && !used.has(e))
     .map((e) => e.receipt);
 
+  const sameCall = (a: Evaluated, b: Evaluated): boolean => {
+    const [aFull, bFull] = [complete.has(a.receipt.id), complete.has(b.receipt.id)];
+    if (aFull === bFull) return sameInput(a.input, b.input);
+    return aFull ? maySameInput(a.input, b.input, unrecorded) : maySameInput(b.input, a.input, unrecorded);
+  };
+
   // A repeat after a failure is a retry, not a duplicate.
   const repeatedCalls = writes
     .filter(
@@ -214,7 +224,7 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
         call.input !== undefined &&
         writes
           .slice(0, i)
-          .some((e) => e.key === call.key && e.evaluation.outcome !== 'failure' && sameInput(e.input, call.input)),
+          .some((e) => e.key === call.key && e.evaluation.outcome !== 'failure' && sameCall(e, call)),
     )
     .map((e) => e.receipt);
 

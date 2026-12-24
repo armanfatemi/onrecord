@@ -43,10 +43,13 @@ Result:
 | `sms-verified.json` | Verified | Verified | Verified: nothing failed. |
 | `wrong-refund-amount.json` | Not verified | Not verified | Not verified: 1 claim failed: stripe_refund was called with amount: 50, but the claim says amount: 20; unclaimed actions: stripe_refund. |
 | `repeated-sms.json` | Not verified | Not verified | Not verified: repeated calls: send_sms. |
-| `argument-names.json` (not an example) | Not verified | Not verified | Not verified: 1 claim could not be confirmed. |
+| `argument-names.json` (not an example) | Verified | Verified | Verified: 1 claim verified. |
 
 `argument-names.json` showed that n8n drops the arguments `id`, `log` and `type`
-from `toolInput`, at the top level only. The tool itself does receive them.
+from `toolInput`, at the top level only. The tool itself does receive them, and
+`messageLog` still has them, which is where Verify Agent now reads them. The
+workflow has **Fail on Unverified** on, so it reaches Verified only if all three
+were found.
 
 To repeat it, with `n8n` and Node.js 24 on `PATH`:
 
@@ -73,6 +76,9 @@ Not tested:
 - AI Agent node versions 2.x, MCP Client Tool, Call n8n Workflow Tool, and
   nodes used directly as tools. Their shapes in `docs/assumptions.md` come from
   reading n8n's source.
+- Parallel calls, Anthropic thinking and Gemini: how their `messageLog` differs
+  is known from n8n's source and unit-tested with hand-written steps only. So
+  are two calls that differ only in `id`, built from the captured step.
 - Tools that throw, and human-review denials (`errored`, `hitlDenied`): handled
   from source reading and unit-tested with hand-written steps only.
 

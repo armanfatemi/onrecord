@@ -26,6 +26,8 @@ Options:
   --require <tool>              tool that must have a successful call; repeatable
   --fail-on-unverified          fail when a call's success is unknown
   --fail-on-unclaimed-effects   fail when a successful action was not claimed
+  --allow-recovered-calls       accept a failed call that was retried with the same arguments
+                                and then succeeded
   --fail-on-repeated-calls      fail when an action was repeated with the same arguments
   --json                        print results as JSON
   -h, --help                    show this help
@@ -53,6 +55,7 @@ function parse(args: string[]) {
         require: { type: 'string', multiple: true, default: [] },
         'fail-on-unverified': { type: 'boolean', default: false },
         'fail-on-unclaimed-effects': { type: 'boolean', default: false },
+        'allow-recovered-calls': { type: 'boolean', default: false },
         'fail-on-repeated-calls': { type: 'boolean', default: false },
         json: { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
@@ -104,6 +107,8 @@ async function main(args: string[]): Promise<number> {
       failOnUnverified: values['fail-on-unverified'],
       failOnUnclaimedEffects: values['fail-on-unclaimed-effects'],
       failOnRepeatedCalls: values['fail-on-repeated-calls'],
+      // Left out when not given, so that it does not replace the config's value.
+      ...(values['allow-recovered-calls'] ? { allowRecoveredCalls: true } : {}),
     },
   };
   const [configFile] = values.config;

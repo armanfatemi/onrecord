@@ -9,9 +9,9 @@ export type Settings = Pick<VerifyInput, 'rules' | 'requiredTools' | 'options'>;
 // Unknown keys are errors, so a misspelt check is never skipped silently.
 // A setting added to core must be added here too.
 const SETTINGS = ['rules', 'requiredTools', 'options'];
-/** The options that are on or off. Each one makes the check stricter. */
+/** The options that make the check stricter when they are on. */
 export const SWITCHES = ['failOnUnverified', 'failOnUnclaimedEffects', 'failOnRepeatedCalls'] as const;
-const OPTIONS: Array<keyof VerifyOptions> = [...SWITCHES, 'unrecordedArguments'];
+const OPTIONS: Array<keyof VerifyOptions> = [...SWITCHES, 'allowRecoveredCalls', 'unrecordedArguments'];
 const EFFECTS = ['read', 'write', 'unknown'];
 const RULE_KINDS = ['pathEquals', 'pathExists', 'pathAbsent'];
 

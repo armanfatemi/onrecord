@@ -1,3 +1,5 @@
+import { compareInput, countValues, plainInput, sameInput, type Comparison } from './arguments.js';
+import { assign } from './assign.js';
 import { evaluateReceipt } from './evaluate.js';
 import type {
   Claim,
@@ -17,10 +19,39 @@ export function normalizeToolName(name: string): string {
 
 const PREFERENCE: Outcome[] = ['success', 'undetermined', 'failure'];
 
-type Evaluated = { receipt: Receipt; key: string; evaluation: Evaluation; isWrite: boolean };
+type Evaluated = { receipt: Receipt; key: string; evaluation: Evaluation; isWrite: boolean; input: unknown };
 
-function resultFor(claim: Claim, entry: Evaluated): ClaimResult {
+/** The claimed arguments as plain data, or undefined when the claim names none. */
+function claimedInput(claim: Claim): unknown {
+  if (claim.input === undefined || claim.input === null) return undefined;
+  // Input that cannot be read stays a claim about arguments, so it is not verified unchecked.
+  const input = plainInput(claim.input) ?? 'unreadable';
+  return typeof input === 'object' && Object.keys(input).length === 0 ? undefined : input;
+}
+
+/** Ranks from here up fail the claim. */
+const FAILING = 4;
+
+/** How well a call supports a claim, 0 being best. Undefined when its arguments differ. */
+function rank({ evaluation: { outcome } }: Evaluated, { result }: Comparison): number | undefined {
+  if (result === 'mismatch') return undefined;
+  if (outcome === 'failure') return FAILING;
+  return (result === 'unknown' ? 2 : 0) + (outcome === 'undetermined' ? 1 : 0);
+}
+
+function resultFor(claim: Claim, entry: Evaluated, comparison: Comparison = { result: 'match' }): ClaimResult {
   const { outcome, reason } = entry.evaluation;
+  const called = { claim, evidence: 'called', receiptId: entry.receipt.id } as const;
+  if (comparison.result === 'mismatch') {
+    return { ...called, status: 'failed', reason: `${entry.receipt.tool} was called ${comparison.difference}.` };
+  }
+  if (comparison.result === 'unknown' && outcome !== 'failure') {
+    return {
+      ...called,
+      status: 'unverified',
+      reason: `${entry.receipt.tool} was called, but the claimed arguments could not be checked: ${comparison.why}.`,
+    };
+  }
   return {
     claim,
     status: outcome === 'success' ? 'verified' : outcome === 'undetermined' ? 'unverified' : 'failed',
@@ -36,6 +67,14 @@ const noEvidence = (claim: Claim, reason: string): ClaimResult => ({
   evidence: 'none',
   reason,
 });
+
+/** For a claim whose tool was never called, or whose every fitting call supports another claim. */
+function noCallLeft(claim: Claim, calls: number, which = ''): ClaimResult {
+  if (calls === 0) return noEvidence(claim, `No call to ${claim.tool} was made in this run.`);
+  const made = calls === 1 ? 'Only 1 call' : `Only ${calls} calls`;
+  const taken = calls === 1 ? 'it already supports another claim' : 'they already support other claims';
+  return noEvidence(claim, `${made} to ${claim.tool}${which} ${calls === 1 ? 'was' : 'were'} made in this run, and ${taken}.`);
+}
 
 /** Checks claims against receipts. Pure and deterministic. */
 export function verify(input: VerifyInput): Verdict {
@@ -53,6 +92,7 @@ export function verify(input: VerifyInput): Verdict {
       evaluation: evaluateReceipt(receipt, rule?.success),
       // An unknown effect counts as write unless a rule says read.
       isWrite: rule?.effect !== 'read',
+      input: plainInput(receipt.input),
     };
   });
 
@@ -63,8 +103,19 @@ export function verify(input: VerifyInput): Verdict {
   const used = new Set<Evaluated>();
   const results = new Array<ClaimResult>(claims.length);
 
+  const unrecorded = new Set(options.unrecordedArguments);
+  const wanted = claims.map(claimedInput);
+  const compare = (i: number, entry: Evaluated): Comparison =>
+    wanted[i] === undefined ? { result: 'match' } : compareInput(wanted[i], entry.input, unrecorded);
+
+  // Claims that name arguments go first, the most specific one leading, so a
+  // claim that any call would satisfy cannot take the only call they match.
+  const bySpecificity = claims
+    .map((claim, i) => ({ claim, i, values: wanted[i] === undefined ? -1 : countValues(wanted[i]) }))
+    .sort((a, b) => b.values - a.values);
+
   // Explicit links first, so name matching cannot take a receipt a claim points to.
-  claims.forEach((claim, i) => {
+  bySpecificity.forEach(({ claim, i }) => {
     if (claim.receiptId === undefined) return;
     const entry = byId.get(claim.receiptId);
     if (!entry) {
@@ -77,13 +128,47 @@ export function verify(input: VerifyInput): Verdict {
     } else if (used.has(entry)) {
       results[i] = noEvidence(claim, `Receipt "${claim.receiptId}" already supports another claim.`);
     } else {
-      used.add(entry);
-      results[i] = resultFor(claim, entry);
+      const comparison = compare(i, entry);
+      if (comparison.result !== 'mismatch') used.add(entry);
+      results[i] = resultFor(claim, entry, comparison);
     }
   });
 
+  // Then claims with arguments, matched together so that their order does not matter.
+  const withInput = bySpecificity.filter(({ claim, i }) => claim.receiptId === undefined && wanted[i] !== undefined);
+  const open = evaluated.filter((entry) => !used.has(entry));
+  const assigned = assign(
+    withInput.map(({ claim, i }) => {
+      const key = normalizeToolName(claim.tool);
+      return open.map((entry) => (entry.key === key ? rank(entry, compare(i, entry)) : undefined));
+    }),
+    FAILING,
+  );
+  withInput.forEach(({ claim, i }, n) => {
+    const entry = open[assigned[n] ?? -1];
+    if (!entry) return;
+    used.add(entry);
+    results[i] = resultFor(claim, entry, compare(i, entry));
+  });
+  withInput.forEach(({ claim, i }) => {
+    if (results[i]) return;
+    const key = normalizeToolName(claim.tool);
+    const calls = evaluated.filter((entry) => entry.key === key);
+    const compared = calls.map((entry) => ({ entry, comparison: compare(i, entry) }));
+    const matching = compared.filter(({ comparison }) => comparison.result !== 'mismatch');
+    if (calls.length === 0 || matching.length > 0) {
+      results[i] = noCallLeft(claim, matching.length, ' with the claimed arguments');
+      return;
+    }
+    // Report the closest call, preferring one that supports no other claim.
+    const distance = ({ entry, comparison }: (typeof compared)[number]): number =>
+      (comparison.result === 'mismatch' ? comparison.count : 0) + (used.has(entry) ? 0.5 : 0);
+    const closest = compared.reduce((best, next) => (distance(next) < distance(best) ? next : best));
+    results[i] = resultFor(claim, closest.entry, closest.comparison);
+  });
+
   claims.forEach((claim, i) => {
-    if (claim.receiptId !== undefined) return;
+    if (claim.receiptId !== undefined || wanted[i] !== undefined) return;
     const key = normalizeToolName(claim.tool);
     const calls = evaluated.filter((entry) => entry.key === key);
     const free = calls.filter((entry) => !used.has(entry));
@@ -93,12 +178,8 @@ export function verify(input: VerifyInput): Verdict {
     if (match) {
       used.add(match);
       results[i] = resultFor(claim, match);
-    } else if (calls.length === 0) {
-      results[i] = noEvidence(claim, `No call to ${claim.tool} was made in this run.`);
     } else {
-      const made = calls.length === 1 ? 'Only 1 call' : `Only ${calls.length} calls`;
-      const taken = calls.length === 1 ? 'it already supports another claim' : 'they already support other claims';
-      results[i] = noEvidence(claim, `${made} to ${claim.tool} ${calls.length === 1 ? 'was' : 'were'} made in this run, and ${taken}.`);
+      results[i] = noCallLeft(claim, calls.length);
     }
   });
 
@@ -107,6 +188,17 @@ export function verify(input: VerifyInput): Verdict {
   const undeterminedCalls = writes.filter((e) => e.evaluation.outcome === 'undetermined').map((e) => e.receipt);
   const unclaimedEffects = writes
     .filter((e) => e.evaluation.outcome === 'success' && !used.has(e))
+    .map((e) => e.receipt);
+
+  // A repeat after a failure is a retry, not a duplicate.
+  const repeatedCalls = writes
+    .filter(
+      (call, i) =>
+        call.input !== undefined &&
+        writes
+          .slice(0, i)
+          .some((e) => e.key === call.key && e.evaluation.outcome !== 'failure' && sameInput(e.input, call.input)),
+    )
     .map((e) => e.receipt);
 
   const missingRequired: string[] = [];
@@ -126,7 +218,17 @@ export function verify(input: VerifyInput): Verdict {
     missingRequired.length === 0 &&
     failedCalls.length === 0 &&
     !(options.failOnUnverified === true && anyUnverified) &&
-    !(options.failOnUnclaimedEffects === true && unclaimedEffects.length > 0);
+    !(options.failOnUnclaimedEffects === true && unclaimedEffects.length > 0) &&
+    !(options.failOnRepeatedCalls === true && repeatedCalls.length > 0);
 
-  return { ok, claims: results, failedCalls, undeterminedCalls, unclaimedEffects, missingRequired, unverifiedRequired };
+  return {
+    ok,
+    claims: results,
+    failedCalls,
+    undeterminedCalls,
+    unclaimedEffects,
+    repeatedCalls,
+    missingRequired,
+    unverifiedRequired,
+  };
 }

@@ -13,6 +13,7 @@ export function summarize(verdict: Verdict): string {
   if (failed.length > 0) parts.push(`${plural(failed.length, 'claim', 'claims')} failed: ${failed.map((c) => c.reason.replace(/\.$/, '')).join(' / ')}`);
   if (verdict.missingRequired.length > 0) parts.push(`no successful call to required ${list(verdict.missingRequired)}`);
   if (verdict.failedCalls.length > 0) parts.push(`failed calls: ${list(verdict.failedCalls.map((r) => r.tool))}`);
+  if (verdict.repeatedCalls.length > 0) parts.push(`repeated calls: ${list(verdict.repeatedCalls.map((r) => r.tool))}`);
   if (unverified.length > 0) parts.push(`${plural(unverified.length, 'claim', 'claims')} could not be confirmed`);
   if (verdict.unverifiedRequired.length > 0) parts.push(`required ${list(verdict.unverifiedRequired)} called, success unknown`);
   if (verdict.undeterminedCalls.length > 0) parts.push(`success unknown for: ${list(verdict.undeterminedCalls.map((r) => r.tool))}`);

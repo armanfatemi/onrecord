@@ -69,7 +69,8 @@ Version 1 is removed in n8n 3.0.
 
 **Effect on design:** none on core. The adapter unwraps the one-item list and
 the `response` wrapper, maps `errored` to `Receipt.error`, and leaves `'""'`
-undetermined.
+undetermined. A claimed argument named `id`, `log` or `type` that is absent from
+`toolInput` makes the claim unverified, not failed.
 
 ## 3. Two named outputs — confirmed
 

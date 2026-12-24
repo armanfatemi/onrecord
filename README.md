@@ -13,7 +13,7 @@ Checks an AI agent's claims against the record of its tool calls.
 - [`fixtures/`](fixtures): agent outputs captured from n8n, and hand-written cases.
 - [`docs/assumptions.md`](docs/assumptions.md): what was checked about n8n, and how.
 - [`docs/adapters.md`](docs/adapters.md): get receipts from OpenAI, Anthropic, Vercel
-  AI SDK and LangChain messages in one call.
+  AI SDK and LangChain messages, or OpenTelemetry traces, in one call.
 - [`docs/testing.md`](docs/testing.md): what was run, and the results.
 
 ## Core in ten lines

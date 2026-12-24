@@ -244,7 +244,7 @@ function transcript(name: string, provider: Provider): Format {
 
   return {
     // An array is one transcript, unless something in it is a transcript itself.
-    split: (text) => records(text, (list) => (list.length === 0 || list.some(isTranscript) ? list : [list])),
+    split: (text) => ({ runs: records(text, (list) => (list.length === 0 || list.some(isTranscript) ? list : [list])) }),
 
     read(run, claimsPath) {
       const items = isObject(run) ? itemsIn(run, provider) : run;

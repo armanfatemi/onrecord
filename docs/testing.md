@@ -83,3 +83,19 @@ Tool returns `[{"response":"{\"success\":false,...}"}]`: the tool's JSON sits
 as text inside a `response` field, inside a one-item list. The adapter now
 unwraps both layers (`unwrap` in `adapter.ts`), and the captured output is a
 test fixture.
+
+## Traces and the GitHub Action
+
+Run by hand on 2026-12-24, not part of `npm run check`:
+
+- `onrecord check --format otel` on files written by the OpenTelemetry Collector
+  (contrib 0.167.0). The file exporter wrote one trace over three lines, with a
+  log export and an unrelated trace in between; the trace was checked as one run
+  and the unrelated one skipped. The protobuf file of the same exporter gave exit
+  code 2. The spans were written by hand, not by an agent.
+- The steps of `action.yml`, on a clean copy of the repository, each started with
+  `bash --noprofile --norc -eo pipefail`: on macOS (Bash 3.2, Node.js 24) and in
+  the `node:22-bookworm` container.
+
+Not tested: the action on GitHub Actions itself, which could not be used at the
+time, and the action on Windows.

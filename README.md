@@ -14,6 +14,8 @@ Checks an AI agent's claims against the record of its tool calls.
 - [`docs/assumptions.md`](docs/assumptions.md): what was checked about n8n, and how.
 - [`docs/adapters.md`](docs/adapters.md): get receipts from OpenAI, Anthropic, Vercel
   AI SDK and LangChain messages, or OpenTelemetry traces, in one call.
+- [`docs/confirm.md`](docs/confirm.md): read results back with your own probes, to
+  catch a tool that says it succeeded but did nothing.
 - [`docs/testing.md`](docs/testing.md): what was run, and the results.
 
 ## Core in ten lines

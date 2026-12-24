@@ -1,50 +1,27 @@
-import { InputError } from './validate.js';
+import { records } from './json.js';
+import { aiSdk, anthropic, langchain, openaiChat, openaiResponses } from './transcripts.js';
 
-/**
- * Turns the text of one file into runs. Results are validated by the caller,
- * so a format only has to map its input to core's `VerifyInput` form.
- */
-export type Format = (text: string) => unknown[];
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-export function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    throw new InputError(`not valid JSON: ${messageOf(error)}`);
-  }
-}
-
-const isJson = (text: string): boolean => {
-  try {
-    JSON.parse(text);
-    return true;
-  } catch {
-    return false;
-  }
+export type Format = {
+  /** The runs in the text of one file, not yet read. */
+  split: (text: string) => unknown[];
+  /**
+   * One run in core's `VerifyInput` form. The caller validates it. Throws an
+   * InputError for anything it does not recognise, because a run read as "no
+   * tool calls" can pass. `claimsPath` is `--claims`.
+   */
+  read: (run: unknown, claimsPath?: string) => unknown;
 };
 
-/** One run, a JSON array of runs, or JSONL with one run per line. */
-const onrecord: Format = (text) => {
-  const lines = text
-    .split('\n')
-    .map((line, i) => ({ line, number: i + 1 }))
-    .filter(({ line }) => line.trim() !== '');
-  const [first] = lines;
-  if (!first) return [];
-  if (lines.length === 1 || !isJson(first.line)) {
-    const data = parseJson(text);
-    return Array.isArray(data) ? data : [data];
-  }
-  return lines.map(({ line, number }) => {
-    try {
-      return parseJson(line);
-    } catch (error) {
-      throw new InputError(`line ${number}: ${messageOf(error)}`);
-    }
-  });
-};
+const onrecord: Format = { split: (text) => records(text, (list) => list), read: (run) => run };
 
-/** Add an input format here. */
-export const formats = { onrecord } satisfies Record<string, Format>;
+/** Add an input format here, and to the help text and the README. */
+export const formats = {
+  onrecord,
+  'openai-chat': openaiChat,
+  'openai-responses': openaiResponses,
+  anthropic,
+  'ai-sdk': aiSdk,
+  langchain,
+} satisfies Record<string, Format>;
+
+export const isFormatName = (name: string): name is keyof typeof formats => Object.hasOwn(formats, name);

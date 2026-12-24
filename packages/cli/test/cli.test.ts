@@ -1,42 +1,10 @@
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { expectRejected, file, run } from './helpers.js';
 
-// These tests run the built binary, so build first: `npm run build` at the root.
-const bin = fileURLToPath(new URL('../bin/onrecord.js', import.meta.url));
 const fixtures = fileURLToPath(new URL('../../../fixtures/synthetic/', import.meta.url));
-
-let dir: string;
-beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), 'onrecord-cli-'));
-});
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-
-type Result = { code: number | null; out: string; err: string };
-
-const run = (args: string[], stdin = ''): Promise<Result> =>
-  new Promise((done, fail) => {
-    const child = spawn(process.execPath, [bin, ...args], { cwd: dir });
-    let out = '';
-    let err = '';
-    child.stdout.on('data', (chunk) => (out += chunk));
-    child.stderr.on('data', (chunk) => (err += chunk));
-    child.on('error', fail);
-    child.on('close', (code) => done({ code, out, err }));
-    child.stdin.on('error', () => {}); // The binary may exit without reading stdin.
-    child.stdin.end(stdin);
-  });
-
-let count = 0;
-/** Writes a file and returns its name, relative to the folder the binary runs in. */
-const file = (content: unknown): string => {
-  const name = `f${++count}.json`;
-  writeFileSync(join(dir, name), typeof content === 'string' ? content : JSON.stringify(content));
-  return name;
-};
 
 const receipt = (tool: string, output: unknown, id = 'step-0') => ({ id, tool, output });
 const good = { claims: [{ tool: 'send_sms' }], receipts: [receipt('send_sms', { success: true })] };
@@ -46,15 +14,6 @@ const bad = {
 };
 const vague = { claims: [{ tool: 'send_sms' }], receipts: [receipt('send_sms', 'done')] };
 const unclaimed = { claims: [], receipts: [receipt('send_sms', { success: true })] };
-
-/** Exit 2, nothing on stdout, and a message that says what is wrong. */
-const expectRejected = (result: Result, message: string | RegExp) => {
-  expect(result.err).toMatch(message);
-  expect(result.err).toMatch(/^onrecord: /);
-  expect(result.err).not.toMatch(/\n\s+at /);
-  expect(result.out).toBe('');
-  expect(result.code).toBe(2);
-};
 
 describe('results and exit codes', () => {
   it('exits 0 when every run is verified', async () => {
@@ -267,6 +226,10 @@ describe('bad usage', () => {
     ['a flag without its value', ['check', 'a.json', '--require'], /--require/],
     ['an empty required tool', ['check', 'a.json', '--require', ''], /--require/],
     ['two configs', ['check', 'a.json', '--config', 'a', '--config', 'b'], /--config can be given once/],
+    ['an unknown format', ['check', 'a.json', '--format', 'toString'], /unknown format "toString" \(known: onrecord, openai-chat, /],
+    ['two formats', ['check', 'a.json', '--format', 'ai-sdk', '--format', 'langchain'], /--format can be given once/],
+    ['--claims for our own format', ['check', 'a.json', '--claims', 'claims'], /--claims needs a transcript --format/],
+    ['a claims path without a key', ['check', 'a.json', '--format', 'ai-sdk', '--claims', '.'], /--claims needs a path/],
     ['stdin twice', ['check', '-', '-'], /"-" can be given once/],
   ])('rejects %s', async (_, args, message) => {
     expectRejected(await run(args), message);

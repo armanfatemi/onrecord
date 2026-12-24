@@ -8,7 +8,7 @@ Checks an AI agent's claims against the record of its tool calls.
   built on. Claims, receipts and rules in; a verdict out. No network, no LLM, no
   n8n dependency, no runtime dependencies.
 - [`packages/cli`](packages/cli/README.md): `onrecord check`, which checks
-  recorded runs from the command line or in CI.
+  recorded runs and saved agent transcripts from the command line or in CI.
 - [`examples/`](examples): importable n8n workflows.
 - [`fixtures/`](fixtures): agent outputs captured from n8n, and hand-written cases.
 - [`docs/assumptions.md`](docs/assumptions.md): what was checked about n8n, and how.

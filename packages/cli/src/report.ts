@@ -51,22 +51,38 @@ const claimReport = ({ claim, status, evidence, receiptId, reason }: ClaimResult
   reason,
 });
 
-/** Everything that made the verdict fail, each call explained once. */
-function reasonsFor(report: Omit<RunReport, 'reasons'>, options: MergedInput['options']): string[] {
+/**
+ * Everything that made the verdict fail, each call explained once. Ids can be
+ * shared by calls, so `recovered` says by position which `failedCalls` were
+ * made good.
+ */
+function reasonsFor(report: Omit<RunReport, 'reasons'>, recovered: boolean[], options: MergedInput['options']): string[] {
   if (report.ok) return [];
   const strict = options.failOnUnverified === true;
   const claims = report.claims.filter((c) => c.status === 'failed' || (strict && c.status === 'unverified'));
-  const explained = new Set(claims.map((c) => JSON.stringify([c.receiptId, c.reason])));
-  const recovered = new Set(report.recoveredCalls.map((call) => call.id));
-  const failedCalls = report.failedCalls
-    .filter((call) => options.allowRecoveredCalls !== true || !recovered.has(call.id))
-    .map((call) => (recovered.has(call.id) ? { ...call, note: ' A later retry succeeded.' } : call));
-  const calls: Array<CallReport & { note?: string }> = [...failedCalls, ...(strict ? report.undeterminedCalls : [])].filter(
-    (call) => !explained.has(JSON.stringify([call.id, call.reason])),
-  );
+  // Each claim was checked against a call of its own, so it explains one call.
+  const explained = new Map<string, number>();
+  const keyOf = (id: string | undefined, reason: string): string => JSON.stringify([id, reason]);
+  for (const { receiptId, reason } of claims) {
+    const key = keyOf(receiptId, reason);
+    explained.set(key, (explained.get(key) ?? 0) + 1);
+  }
+  const isExplained = ({ id, reason }: CallReport): boolean => {
+    const left = explained.get(keyOf(id, reason)) ?? 0;
+    explained.set(keyOf(id, reason), left - 1);
+    return left > 0;
+  };
+  const failed = report.failedCalls.map((call, i) => ({ ...call, note: recovered[i] ? ' A later retry succeeded.' : '' }));
+  const isAllowed = (call: { note: string }): boolean => options.allowRecoveredCalls === true && call.note !== '';
+  // Allowed calls use up their claims first: a call may be named twice, but never left out.
+  failed.filter(isAllowed).forEach(isExplained);
+  const calls = [
+    ...failed.filter((call) => !isAllowed(call)),
+    ...(strict ? report.undeterminedCalls.map((call) => ({ ...call, note: '' })) : []),
+  ].filter((call) => !isExplained(call));
   const reasons = [
     ...claims.map((c) => `Claim ${c.description ? `"${c.description}" ` : ''}(${c.tool}): ${c.reason}`),
-    ...calls.map((call) => `Call ${call.id}: ${call.reason}${call.note ?? ''}`),
+    ...calls.map((call) => `Call ${call.id}: ${call.reason}${call.note}`),
     ...report.missingRequired.map((tool) => `Required tool ${tool}: no successful call.`),
     ...(strict ? report.unverifiedRequired.map((tool) => `Required tool ${tool}: called, but success is unknown.`) : []),
     ...(options.failOnUnclaimedEffects === true
@@ -102,7 +118,8 @@ export function checkRun({ file, run, traceId }: Omit<RecordedRun, 'input'>, inp
     missingRequired,
     unverifiedRequired,
   };
-  return { ...report, reasons: reasonsFor(report, input.options) };
+  const recovered = new Set(verdict.recoveredCalls);
+  return { ...report, reasons: reasonsFor(report, verdict.failedCalls.map((call) => recovered.has(call)), input.options) };
 }
 
 const totals = (reports: RunReport[]) => {

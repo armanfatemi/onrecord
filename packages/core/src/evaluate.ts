@@ -28,6 +28,15 @@ function splitPath(path: string): string[] {
     .filter((key) => key !== '');
 }
 
+/** Whether a path names a field. One without any key, like "." or "", would stand for the whole value. */
+export const isPath = (path: unknown): path is string => typeof path === 'string' && /[^.\s]/.test(path);
+
+/**
+ * True for whole numbers above Number.MAX_SAFE_INTEGER. JSON.parse rounds them,
+ * so two different ones can look equal.
+ */
+export const isInexact = (v: unknown): v is number => Number.isInteger(v) && !Number.isSafeInteger(v);
+
 /** Value at a path, or undefined when any step is missing. */
 export function getPath(data: unknown, path: string): unknown {
   let current: unknown = data;
@@ -58,11 +67,16 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
+/** Whether data holds a number that may have been rounded. */
+const hasInexact = (v: unknown): boolean =>
+  typeof v === 'object' && v !== null ? Object.values(v).some(hasInexact) : isInexact(v);
+
 /** A value as one short line of text. */
 export function show(value: unknown, max = MAX_SHOWN): string {
   let text: string;
   try {
-    text = typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value));
+    // An Error has nothing that JSON.stringify would write.
+    text = value instanceof Error ? String(value.message || value.name) : typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value));
   } catch {
     text = String(value);
   }
@@ -75,20 +89,52 @@ export const sentence = (text: string): string => (/[.!?…]$/.test(text) ? text
 
 const present = (v: unknown): boolean => v !== undefined && v !== null;
 
+/** False for class instances such as an Error, whose content is not in its keys. */
+function isPlain(v: unknown): v is Record<string, unknown> {
+  if (!isObject(v)) return false;
+  const prototype: unknown = Object.getPrototypeOf(v);
+  return prototype === null || Object.getPrototypeOf(prototype) === null;
+}
+
+/** An MCP tool result. What the tool returned is inside `content`, mostly as text. */
+const isMcpResult = (data: unknown): data is Record<string, unknown> => isObject(data) && Array.isArray(data['content']);
+
+/**
+ * Whether a missing value at the path shows that the tool did not return it.
+ * It does not when the path misses the index of a list, asks for a field of a
+ * text or number, or does not lead into the readable parts of an MCP result.
+ */
+function showsAbsence(data: Structured, path: string): boolean {
+  const keys = splitPath(path);
+  if (isMcpResult(data) && keys[0] !== 'isError' && !(keys[0] === 'structuredContent' && isObject(data[keys[0]]))) {
+    return false;
+  }
+  let current: unknown = data;
+  for (const key of keys) {
+    if (!present(current)) return true;
+    if (Array.isArray(current) ? !/^\d+$/.test(key) : !isObject(current)) return false;
+    current = getPath(current, key);
+  }
+  return true;
+}
+
 /** True for values that carry no error information: null, '', false, 0, [], {}. */
 function isEmpty(v: unknown): boolean {
   if (v === undefined || v === null || v === false || v === 0) return true;
   if (typeof v === 'string') return v.trim() === '';
   if (Array.isArray(v)) return v.length === 0;
-  if (isObject(v)) return Object.keys(v).length === 0;
-  return false;
+  return isPlain(v) && Object.keys(v).length === 0;
 }
 
 function applyRule(tool: string, data: Structured, rule: SuccessRule): Evaluation {
+  if (!isPath(rule.path)) {
+    return { outcome: 'undetermined', reason: `${tool} was called, but its success rule names no field to check.` };
+  }
   const actual = getPath(data, rule.path);
   switch (rule.kind) {
     case 'pathEquals':
       if (deepEqual(actual, rule.value)) {
+        if (hasInexact(actual)) return undetermined(tool);
         return { outcome: 'success', reason: `${tool} responded with ${rule.path}: ${show(actual)}.` };
       }
       return present(actual)
@@ -99,9 +145,14 @@ function applyRule(tool: string, data: Structured, rule: SuccessRule): Evaluatio
         ? { outcome: 'success', reason: `${tool} returned ${rule.path}.` }
         : { outcome: 'failure', reason: `${tool} did not return ${rule.path}.` };
     case 'pathAbsent':
-      return present(actual)
-        ? { outcome: 'failure', reason: sentence(`${tool} responded with ${rule.path}: ${show(actual)}`) }
-        : { outcome: 'success', reason: `${tool} responded without ${rule.path}.` };
+      if (present(actual)) {
+        return { outcome: 'failure', reason: sentence(`${tool} responded with ${rule.path}: ${show(actual)}`) };
+      }
+      return showsAbsence(data, rule.path)
+        ? { outcome: 'success', reason: `${tool} responded without ${rule.path}.` }
+        : undetermined(tool);
+    default: // Not one of the types, but rules can come from JSON.
+      return undetermined(tool);
   }
 }
 
@@ -114,6 +165,7 @@ function applyHeuristics(tool: string, data: Record<string, unknown>): Evaluatio
   if (data['ok'] === false) return fail('ok: false');
   if (!isEmpty(data['error'])) return fail(`an error: ${show(data['error'])}`);
   if (!isEmpty(data['errors'])) return fail(`errors: ${show(data['errors'])}`);
+  if (isMcpResult(data) && data['isError'] === true) return fail('isError: true');
   const status = data['status'];
   if (typeof status === 'string' && FAILURE_STATUSES.has(status.trim().toLowerCase())) {
     return fail(`status: ${status.trim()}`);
@@ -133,7 +185,9 @@ const undetermined = (tool: string): Evaluation => ({
  *
  * 1. `error` set: failure.
  * 2. A success rule, when given, decides. Output that is not an object or
- *    array cannot be checked against a rule and is undetermined.
+ *    array cannot be checked against a rule and is undetermined. So is any
+ *    output when the rule's path names no field, or when a `pathAbsent` path
+ *    does not fit the output.
  * 3. Otherwise conservative heuristics on object output. When unsure the
  *    result is undetermined, never failure.
  *

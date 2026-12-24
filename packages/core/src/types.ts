@@ -50,8 +50,11 @@ export type Evaluation = {
 
 export type ClaimStatus = 'verified' | 'unverified' | 'failed';
 
-/** 'confirmed' is reserved for probe support and is not produced yet. */
-export type EvidenceLevel = 'none' | 'called' | 'accepted';
+/**
+ * 'none': no call. 'called': a call was made. 'accepted': the tool said it
+ * succeeded. 'confirmed': a probe found the effect; only `confirm` gives this.
+ */
+export type EvidenceLevel = 'none' | 'called' | 'accepted' | 'confirmed';
 
 export type ClaimResult = {
   claim: Claim;

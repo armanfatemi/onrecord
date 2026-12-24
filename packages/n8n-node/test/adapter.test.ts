@@ -14,6 +14,7 @@ const config = (over: Partial<CheckConfig> = {}): CheckConfig => ({
 	rules: [],
 	failOnUnverified: false,
 	failOnUnclaimedEffects: false,
+	failOnRepeatedCalls: false,
 	...over,
 });
 
@@ -128,6 +129,21 @@ describe('claimsFromValue', () => {
 		expect(claimsFromValue(list)).toEqual(expected);
 		expect(claimsFromValue(JSON.stringify(list))).toEqual(expected);
 		expect(claimsFromValue([])).toEqual({ claims: [] });
+	});
+	it('reads input as an object or a JSON string', () => {
+		const input = { amount: 20 };
+		expect(claimsFromValue([{ tool: 'a', input }, { tool: 'a', input: '{"amount":20}' }])).toEqual({
+			claims: [
+				{ tool: 'a', input },
+				{ tool: 'a', input },
+			],
+		});
+		expect(claimsFromValue([{ tool: 'a', input: null }, { tool: 'a', input: '' }])).toEqual({
+			claims: [{ tool: 'a' }, { tool: 'a' }],
+		});
+		expect(claimsFromValue([{ tool: 'a', input: 'twenty' }]).problem).toBe(
+			'the input of entry 1 is not an object',
+		);
 	});
 	it('reports unusable values', () => {
 		expect(claimsFromValue('I sent it').problem).toBe('it is not a list');
@@ -284,6 +300,26 @@ describe('checkItem, strict mode', () => {
 		expect(checkItem(item, strict({ failOnUnclaimedEffects: true })).verdict.ok).toBe(false);
 	});
 
+	it('compares claimed arguments with the call', () => {
+		const run = (claimed: unknown, toolInput: unknown) =>
+			checkItem(
+				{
+					output: { actions: [{ tool: 'refund', input: claimed }] },
+					intermediateSteps: [step('refund', [{ success: true }], { toolInput })],
+				},
+				strict(),
+			);
+		expect(run({ amount: 20 }, { amount: '20', currency: 'usd' }).verdict.ok).toBe(true);
+		expect(run({ amount: 20 }, { amount: 50 }).summary).toBe(
+			'Not verified: 1 claim failed: refund was called with amount: 50, but the claim says amount: 20; unclaimed actions: refund.',
+		);
+		// n8n strips these names from toolInput.
+		for (const name of ['id', 'log', 'type']) {
+			const { verdict } = run({ [name]: 'x', amount: 20 }, { amount: 20 });
+			expect(verdict).toMatchObject({ ok: true, claims: [{ status: 'unverified' }] });
+		}
+	});
+
 	it('routes to not verified when the claims cannot be read', () => {
 		const steps = [step('send_sms', [{ success: true }])];
 		const missing = checkItem({ output: 'I sent it', intermediateSteps: steps }, strict());
@@ -297,6 +333,20 @@ describe('checkItem, strict mode', () => {
 		);
 		expect(wrong.summary).toBe(
 			'Not verified: could not read claims from "output.actions": it is not a list.',
+		);
+	});
+});
+
+describe('checkItem, repeated calls', () => {
+	it('lists the second of two equal calls and fails only when asked', () => {
+		const sms = () => step('send_sms', [{ success: true }], { toolInput: { to: '+1555' } });
+		const item = { intermediateSteps: [sms(), sms()] };
+		expect(checkItem(item, config()).verdict).toMatchObject({
+			ok: true,
+			repeatedCalls: [{ id: 'step-1' }],
+		});
+		expect(checkItem(item, config({ failOnRepeatedCalls: true })).summary).toBe(
+			'Not verified: repeated calls: send_sms.',
 		);
 	});
 });

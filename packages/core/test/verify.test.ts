@@ -76,6 +76,7 @@ describe('4.4 overall result', () => {
       failedCalls: [],
       undeterminedCalls: [],
       unclaimedEffects: [],
+      repeatedCalls: [],
       missingRequired: [],
       unverifiedRequired: [],
     });

@@ -58,7 +58,8 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
-function show(value: unknown): string {
+/** A value as one short line of text. */
+export function show(value: unknown): string {
   let text: string;
   try {
     text = typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value));

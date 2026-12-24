@@ -45,6 +45,7 @@ flag() {
 flag fail-on-unverified "$ONRECORD_FAIL_ON_UNVERIFIED"
 flag fail-on-unclaimed-effects "$ONRECORD_FAIL_ON_UNCLAIMED_EFFECTS"
 flag fail-on-repeated-calls "$ONRECORD_FAIL_ON_REPEATED_CALLS"
+flag allow-recovered-calls "$ONRECORD_ALLOW_RECOVERED_CALLS"
 
 # Results quote the agent. The runner must not take that text for its commands.
 token=$(node -p 'require("node:crypto").randomUUID()')

@@ -275,6 +275,7 @@ tool but not the operation, unless they also follow a convention that is read.
 | `--require <tool>` | The tool must have a successful call in every run. Repeatable |
 | `--fail-on-unverified` | Fail when it is unknown whether a call succeeded |
 | `--fail-on-unclaimed-effects` | Fail when a successful action was not claimed |
+| `--allow-recovered-calls` | Accept a failed call that was retried with the same arguments and then succeeded. If the first call only timed out, the action may have been [done twice](../core/README.md#recovered-calls) |
 | `--fail-on-repeated-calls` | Fail when an action was repeated with the same arguments after a call that did not fail |
 | `--json` | Print results as JSON |
 | `-h`, `--help` | Show help |
@@ -299,8 +300,8 @@ loosen the config:
 - `rules`: both apply. For the same tool, the config's rule replaces the run's.
 - `requiredTools`: the config, the run and `--require` add up.
 - `options`: on when the config, the run or a flag turns it on. `false` never
-  switches off another's `true`. `unrecordedArguments` in the config replaces
-  the run's.
+  switches off another's `true`. `allowRecoveredCalls` and
+  `unrecordedArguments` in the config replace the run's.
 
 Tool names match as in core: ignoring case, spaces, `_` and `-`.
 
@@ -344,6 +345,7 @@ unusable, never as a pass.
       "failedCalls": [
         { "id": "step-0", "tool": "stripe_refund", "reason": "stripe_refund responded with success: false." }
       ],
+      "recoveredCalls": [],
       "undeterminedCalls": [],
       "unclaimedEffects": [],
       "repeatedCalls": [],
@@ -402,7 +404,7 @@ repositories can use it, after access is turned on in its Actions settings.
 | `format` | As `--format`. Default: `onrecord` |
 | `config` | As `--config` |
 | `require` | As `--require`. One tool per line |
-| `fail-on-unverified`, `fail-on-unclaimed-effects`, `fail-on-repeated-calls` | `true` or `false` (default) |
+| `fail-on-unverified`, `fail-on-unclaimed-effects`, `fail-on-repeated-calls`, `allow-recovered-calls` | `true` or `false` (default) |
 
 - Paths start at the root of the workspace. A pattern without a match fails the
   step with exit code 2. `**` needs Bash 4 or newer, which macOS does not come

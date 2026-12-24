@@ -19,7 +19,7 @@ const strictest = (run: VerifyOptions = {}, shared: VerifyOptions = {}): VerifyO
  * Adds shared settings to a run. The run is the data being checked, so it
  * cannot loosen them: a shared rule replaces the run's rule for the same tool,
  * required tools add up, and an option is on when either side turns it on. A
- * shared `unrecordedArguments` replaces the run's.
+ * shared `allowRecoveredCalls` or `unrecordedArguments` replaces the run's.
  */
 export const applySettings = <T extends Settings>(run: T, shared: Settings): T & Required<Settings> => ({
   ...run,

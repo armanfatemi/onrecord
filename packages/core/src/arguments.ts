@@ -1,4 +1,4 @@
-import { parseOutput, show } from './evaluate.js';
+import { getPath, parseOutput, show } from './evaluate.js';
 
 /**
  * How a call's recorded input compares with the claimed arguments.
@@ -66,6 +66,18 @@ export function maySameInput(full: unknown, partial: unknown, unrecorded: Readon
 export function isFullyRecorded(input: unknown, unrecorded: ReadonlySet<string>): boolean {
   if (input === undefined) return false;
   return !isObject(input) || [...unrecorded].every((key) => Object.hasOwn(input, key));
+}
+
+/**
+ * The values at the paths of a rule's `identity`. 'missing' when the input lacks
+ * one or has null there. Undefined when the paths do not identify anything: an
+ * empty path would stand for the whole input, and an empty list for any input.
+ */
+export function identityOf(input: unknown, paths: unknown): unknown[] | 'missing' | undefined {
+  if (!Array.isArray(paths) || paths.length === 0) return undefined;
+  if (!paths.every((path): path is string => typeof path === 'string' && /[^.\s]/.test(path))) return undefined;
+  const values = paths.map((path) => getPath(input, path) ?? null);
+  return values.includes(null) ? 'missing' : values;
 }
 
 /** How many separate values the claim names. More values make a more specific claim. */

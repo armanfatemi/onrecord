@@ -2,7 +2,7 @@
  * Turns the data an n8n AI Agent node emits into input for the core library.
  * Plain data in, plain data out: this file must not import from n8n.
  */
-import { getPath, parseOutput, summarize, verify } from '@onrecord/core';
+import { getPath, parseOutput, sameInput, summarize, verify } from '@onrecord/core';
 import type { Claim, Receipt, SuccessRule, ToolRule, Verdict } from '@onrecord/core';
 
 export type CheckConfig = {
@@ -33,9 +33,16 @@ export type RuleRow = {
 
 /** Argument names n8n removes from `toolInput`; see docs/assumptions.md, item 2. */
 const UNRECORDED_ARGUMENTS = ['id', 'log', 'type'];
+/** Names n8n adds to `toolInput` for calls to MCP tools. */
+const ADDED_ARGUMENTS = ['tool', '_n8nOriginalToolArg'];
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
 	typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const has = (object: object, key: string): boolean =>
+	Object.prototype.hasOwnProperty.call(object, key);
+
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
@@ -69,18 +76,87 @@ export function unwrap(observation: unknown): unknown {
 	return output;
 }
 
+type LoggedCall = { id: unknown; name: unknown; args: unknown };
+
+/** The tool calls in a step's `messageLog`: the messages in which the model asked for them. */
+function loggedCalls(messageLog: unknown): LoggedCall[] {
+	return list(messageLog)
+		.filter(isObject)
+		.flatMap((message) => {
+			// The same fields can also sit under `lc_kwargs`, or `kwargs` in LangChain's own JSON.
+			const forms = [message, message.lc_kwargs, message.kwargs].filter(isObject);
+			const calls = forms
+				.flatMap((form) => list(form.tool_calls))
+				.filter(isObject)
+				.map(({ id, name, args }): LoggedCall => ({ id, name, args }));
+			// With Anthropic thinking on, n8n puts the calls only in the message content.
+			const blocks = forms
+				.flatMap((form) => list(form.content))
+				.filter(isObject)
+				.filter(({ type, id }) => type === 'tool_use' && !calls.some((call) => call.id === id))
+				.map(({ id, name, input }): LoggedCall => ({ id, name, args: input }));
+			return [...calls, ...blocks];
+		});
+}
+
+/** True when what n8n removes and adds explains every difference between the two. */
+const explains = (args: Record<string, unknown>, toolInput: Record<string, unknown>): boolean =>
+	Object.keys(args).every((key) =>
+		has(toolInput, key) ? sameInput(args[key], toolInput[key]) : UNRECORDED_ARGUMENTS.includes(key),
+	) && Object.keys(toolInput).every((key) => has(args, key) || ADDED_ARGUMENTS.includes(key));
+
+/**
+ * The complete input of each step for which `messageLog` settles it, by step
+ * index. A step is left out when its call is not in the log, or when the log
+ * leaves any doubt about which call it was or what its arguments were.
+ */
+export function fullInputs(steps: unknown): Map<number, Record<string, unknown>> {
+	const actions = list(steps).map((step) =>
+		isObject(step) && isObject(step.action) ? step.action : {},
+	);
+	const logs = actions.map((action) => loggedCalls(action.messageLog));
+	const everyCall = logs.flat();
+
+	const inputs = new Map<number, Record<string, unknown>>();
+	actions.forEach(({ toolCallId: id, tool, toolInput }, index) => {
+		if (text(id) === '' || !isObject(toolInput)) return;
+		let logged = logs[index].filter((call) => call.id === id);
+		// A message that parallel calls share can be in the log of the first one only.
+		if (logged.length === 0 && actions.filter((a) => a.toolCallId === id).length === 1) {
+			logged = everyCall.filter((call) => call.id === id);
+		}
+		const [first, ...others] = logged
+			.filter((call) => text(call.name) !== '' && text(call.name) === text(tool))
+			.map((call) => call.args);
+		if (!isObject(first) || !others.every((args) => sameInput(first, args))) return;
+		if (explains(first, toolInput)) inputs.set(index, { ...first, ...toolInput });
+	});
+	return inputs;
+}
+
+const receiptId = (index: number): string => `step-${index}`;
+
 /**
  * Maps the agent's intermediate steps to receipts, ids `step-<index>`.
  *
  * The current AI Agent node writes each tool result as a JSON string holding
- * the list of items the tool returned; see `unwrap`. Returns undefined when `steps` is not a list.
+ * the list of items the tool returned; see `unwrap`. The input comes from
+ * `inputs` where it has the step, otherwise from `toolInput`. Returns undefined
+ * when `steps` is not a list.
  */
-export function receiptsFromSteps(steps: unknown): Receipt[] | undefined {
+export function receiptsFromSteps(
+	steps: unknown,
+	inputs = fullInputs(steps),
+): Receipt[] | undefined {
 	if (!Array.isArray(steps)) return undefined;
 	return steps.map((step: unknown, index): Receipt => {
 		const action = isObject(step) && isObject(step.action) ? step.action : {};
-		const receipt: Receipt = { id: `step-${index}`, tool: text(action.tool) || 'unknown tool' };
-		if (action.toolInput !== undefined) receipt.input = action.toolInput;
+		const receipt: Receipt = {
+			id: receiptId(index),
+			tool: text(action.tool) || 'unknown tool',
+		};
+		const input = inputs.get(index) ?? action.toolInput;
+		if (input !== undefined) receipt.input = input;
 
 		const output = unwrap(isObject(step) ? step.observation : undefined);
 		if (output !== undefined) receipt.output = output;
@@ -155,7 +231,9 @@ export function rulesFromRows(rows: RuleRow[]): ToolRule[] {
 
 /** Runs the whole check for one n8n item. Never throws. */
 export function checkItem(json: Record<string, unknown>, config: CheckConfig): CheckResult {
-	const receipts = receiptsFromSteps(getPath(json, config.stepsField));
+	const steps = getPath(json, config.stepsField);
+	const inputs = fullInputs(steps);
+	const receipts = receiptsFromSteps(steps, inputs);
 	const stepsMissing = receipts === undefined;
 
 	let claims: Claim[] = [];
@@ -180,6 +258,7 @@ export function checkItem(json: Record<string, unknown>, config: CheckConfig): C
 			failOnUnclaimedEffects: config.failOnUnclaimedEffects,
 			failOnRepeatedCalls: config.failOnRepeatedCalls,
 			unrecordedArguments: UNRECORDED_ARGUMENTS,
+			completeReceipts: [...inputs.keys()].map(receiptId),
 		},
 	});
 

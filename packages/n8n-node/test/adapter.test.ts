@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	checkItem,
 	claimsFromValue,
+	fullInputs,
 	receiptsFromSteps,
 	rulesFromRows,
 	type CheckConfig,
@@ -117,6 +118,126 @@ describe('receiptsFromSteps', () => {
 	});
 });
 
+describe('fullInputs', () => {
+	type Call = { id?: unknown; name?: unknown; args?: unknown };
+	const message = (...calls: unknown[]) => ({ tool_calls: calls });
+	const logged = (args: unknown, over: Call = {}): Call => ({
+		id: 'call_1',
+		name: 'refund',
+		args,
+		...over,
+	});
+	const refund = (toolInput: unknown, messageLog: unknown, action: Record<string, unknown> = {}) =>
+		step('refund', [{ success: true }], { toolInput, messageLog, ...action });
+	/** The full input found for each step, undefined where there is none. */
+	const found = (...steps: unknown[]) => {
+		const inputs = fullInputs(steps);
+		return steps.map((_, index) => inputs.get(index));
+	};
+
+	it('adds id, log and type from the logged call with the same id', () => {
+		const args = { id: 7, log: 'x', type: 'y', amount: 20 };
+		expect(found(refund({ amount: 20 }, [message(logged(args))]))).toEqual([args]);
+		// Nothing was removed: the call is known to have none of them.
+		expect(found(refund({ amount: 20 }, [message(logged({ amount: 20 }))]))).toEqual([
+			{ amount: 20 },
+		]);
+		expect(found(refund({}, [message(logged({ id: 7 }))]))).toEqual([{ id: 7 }]);
+	});
+
+	it('reads each form a message can take', () => {
+		const args = { id: 7, amount: 20 };
+		const toolUse = { type: 'tool_use', id: 'call_1', name: 'refund', input: args };
+		for (const form of [
+			{ lc_kwargs: message(logged(args)) },
+			{ kwargs: message(logged(args)) },
+			{ ...message(logged(args)), lc_kwargs: message(logged(args)) },
+			// Anthropic with thinking: the calls are only in the content.
+			{ tool_calls: [], content: [{ type: 'thinking', thinking: '' }, toolUse] },
+			// Streamed: the content may hold an empty input next to the real call.
+			{ ...message(logged(args)), content: [{ ...toolUse, input: {} }] },
+		]) {
+			expect(found(refund({ amount: 20 }, [form]))).toEqual([args]);
+		}
+	});
+
+	it('keeps what n8n adds to the input of an MCP call', () => {
+		const toolInput = {
+			amount: 20,
+			tool: 'MCP_refund',
+			_n8nOriginalToolArg: { tool: 'x' },
+		};
+		expect(found(refund(toolInput, [message(logged({ id: 7, amount: 20 }))]))).toEqual([
+			{ ...toolInput, id: 7 },
+		]);
+		expect(found(refund(toolInput, [message(logged({ ...toolInput, id: 7 }))]))).toEqual([
+			{ ...toolInput, id: 7 },
+		]);
+	});
+
+	it('tells parallel calls in one message apart', () => {
+		const log = [message(logged({ id: 7 }), logged({ id: 8 }, { id: 'call_2' }))];
+		const second = { toolCallId: 'call_2' };
+		expect(found(refund({}, log), refund({}, log, second))).toEqual([{ id: 7 }, { id: 8 }]);
+		// n8n keeps a message that parallel calls share on the first step only.
+		expect(found(refund({}, log), refund({}, [], second))).toEqual([{ id: 7 }, { id: 8 }]);
+	});
+
+	it('does not read the log of another step when both have the same call id', () => {
+		const log = [message(logged({ id: 7 }))];
+		expect(found(refund({}, log), refund({}, []))).toEqual([{ id: 7 }, undefined]);
+	});
+
+	it.each([
+		['no log', undefined],
+		['an empty log', []],
+		['another call id', [message(logged({ id: 7, amount: 20 }, { id: 'call_9' }))]],
+		['another tool', [message(logged({ id: 7, amount: 20 }, { name: 'charge' }))]],
+		['another value', [message(logged({ id: 7, amount: 50 }))]],
+		['an argument n8n does not remove', [message(logged({ id: 7, amount: 20, to: 'x' }))]],
+		[
+			'two different calls with one id',
+			[message(logged({ id: 7, amount: 20 }), logged({ id: 8, amount: 20 }))],
+		],
+		['an argument missing from the log', [message(logged({ id: 7 }))]],
+		['unreadable arguments', [message(logged('{"id":7'))]],
+	])('finds nothing with %s', (_, log) => {
+		expect(found(refund({ amount: 20 }, log))).toEqual([undefined]);
+	});
+
+	it('needs a call id and a readable toolInput', () => {
+		const log = (id: unknown) => [message(logged({ id: 7 }, { id }))];
+		for (const id of [undefined, null, '', 5]) {
+			expect(found(refund({}, log(id), { toolCallId: id }))).toEqual([undefined]);
+		}
+		for (const toolInput of [undefined, null, '', 'text', [1]]) {
+			expect(found(refund(toolInput, log('call_1')))).toEqual([undefined]);
+		}
+	});
+
+	it('never throws on malformed data', () => {
+		const odd = [null, 7, 'x', [], {}, { tool_calls: 5 }, { content: 'text' }];
+		const calls = [null, 7, {}, { id: 'call_1' }, { id: 'call_1', name: 'refund' }];
+		const logs = [null, 'x', {}, odd, [message(...calls)], [{ lc_kwargs: 3, kwargs: [] }]];
+		for (const log of logs) expect(found(refund({}, log))).toEqual([undefined]);
+		expect(found(null, 7, {}, { action: null })).toEqual(Array(4).fill(undefined));
+		expect(fullInputs('nope').size).toBe(0);
+
+		const cyclic: Record<string, unknown> = { id: 7 };
+		cyclic.self = cyclic;
+		let deep: Record<string, unknown> = {};
+		for (let i = 0; i < 100_000; i++) deep = { deep };
+		for (const args of [cyclic, deep]) {
+			const copy = { ...args };
+			const item = {
+				actions: [{ tool: 'refund', input: { id: 7 } }],
+				intermediateSteps: [refund(copy, [message(logged(args))])],
+			};
+			expect(() => checkItem(item, config({ claimsField: 'actions' }))).not.toThrow();
+		}
+	});
+});
+
 describe('claimsFromValue', () => {
 	it('reads a list or a JSON string', () => {
 		const expected = {
@@ -132,13 +253,23 @@ describe('claimsFromValue', () => {
 	});
 	it('reads input as an object or a JSON string', () => {
 		const input = { amount: 20 };
-		expect(claimsFromValue([{ tool: 'a', input }, { tool: 'a', input: '{"amount":20}' }])).toEqual({
+		expect(
+			claimsFromValue([
+				{ tool: 'a', input },
+				{ tool: 'a', input: '{"amount":20}' },
+			]),
+		).toEqual({
 			claims: [
 				{ tool: 'a', input },
 				{ tool: 'a', input },
 			],
 		});
-		expect(claimsFromValue([{ tool: 'a', input: null }, { tool: 'a', input: '' }])).toEqual({
+		expect(
+			claimsFromValue([
+				{ tool: 'a', input: null },
+				{ tool: 'a', input: '' },
+			]),
+		).toEqual({
 			claims: [{ tool: 'a' }, { tool: 'a' }],
 		});
 		expect(claimsFromValue([{ tool: 'a', input: 'twenty' }]).problem).toBe(
@@ -313,11 +444,36 @@ describe('checkItem, strict mode', () => {
 		expect(run({ amount: 20 }, { amount: 50 }).summary).toBe(
 			'Not verified: 1 claim failed: refund was called with amount: 50, but the claim says amount: 20; unclaimed actions: refund.',
 		);
-		// n8n strips these names from toolInput.
+		// n8n strips these names from toolInput, and here there is no message log to find them in.
 		for (const name of ['id', 'log', 'type']) {
 			const { verdict } = run({ [name]: 'x', amount: 20 }, { amount: 20 });
 			expect(verdict).toMatchObject({ ok: true, claims: [{ status: 'unverified' }] });
 		}
+	});
+
+	it('judges calls with and without a full record side by side', () => {
+		const call = (id: string, toolInput: object, args?: object) =>
+			step('refund', [{ success: true }], {
+				toolInput,
+				toolCallId: id,
+				messageLog: args ? [{ tool_calls: [{ id, name: 'refund', args }] }] : [],
+			});
+		const known = call('a', { amount: 20 }, { id: 7, amount: 20 });
+		const lacksId = call('b', { amount: 20 }, { amount: 20 });
+		const unknown = call('c', { amount: 20 });
+		const run = (...intermediateSteps: unknown[]) =>
+			checkItem(
+				{ output: { actions: [{ tool: 'refund', input: { id: 7 } }] }, intermediateSteps },
+				strict(),
+			).verdict.claims[0];
+		expect(run(lacksId)).toMatchObject({ status: 'failed', receiptId: 'step-0' });
+		expect(run(unknown)).toMatchObject({ status: 'unverified', receiptId: 'step-0' });
+		expect(run(lacksId, unknown)).toMatchObject({ status: 'unverified', receiptId: 'step-1' });
+		expect(run(unknown, lacksId)).toMatchObject({ status: 'unverified', receiptId: 'step-0' });
+		expect(run(unknown, lacksId, known)).toMatchObject({
+			status: 'verified',
+			receiptId: 'step-2',
+		});
 	});
 
 	it('routes to not verified when the claims cannot be read', () => {

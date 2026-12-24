@@ -1,4 +1,4 @@
-import { compareInput, countValues, identityOf, isFullyRecorded, maySameInput, plainInput, sameInput, type Comparison } from './arguments.js';
+import { compareInput, countValues, identityOf, isFullyRecorded, maySameInput, plainInput, sameInput, surelySameInput, type Comparison } from './arguments.js';
 import { assign } from './assign.js';
 import { evaluateReceipt } from './evaluate.js';
 import type {
@@ -87,10 +87,20 @@ function noCallLeft(claim: Claim, calls: number, which = ''): ClaimResult {
   return noEvidence(claim, `${made} to ${claim.tool}${which} ${calls === 1 ? 'was' : 'were'} made in this run, and ${taken}.`);
 }
 
+/** One rule per tool name. Rules for the same tool are merged field by field; a later field wins. */
+function rulesByTool(rules: ToolRule[]): Map<string, ToolRule> {
+  const merged = new Map<string, ToolRule>();
+  for (const rule of rules) {
+    const key = normalizeToolName(rule.tool);
+    const given = Object.entries(rule).filter(([, value]) => value !== undefined && value !== null);
+    merged.set(key, { ...merged.get(key), ...(Object.fromEntries(given) as ToolRule) });
+  }
+  return merged;
+}
+
 /** The outcome of each call, in order, going by the tool's own answer. */
 export function evaluateCalls(input: VerifyInput): Evaluated[] {
-  const rules = new Map<string, ToolRule>();
-  for (const rule of input.rules ?? []) rules.set(normalizeToolName(rule.tool), rule);
+  const rules = rulesByTool(input.rules ?? []);
 
   return input.receipts.map((receipt) => {
     const key = normalizeToolName(receipt.tool);
@@ -216,6 +226,8 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
     .filter((e) => e.evaluation.outcome === 'success' && !used.has(e))
     .map((e) => e.receipt);
 
+  // Numbers that may have been rounded count as equal here, so that a possible
+  // double action is reported. A recovered call must be shown to be the same.
   const sameCall = (a: Evaluated, b: Evaluated): boolean => {
     // A call that lacks an identifying argument is compared by its whole input.
     if (Array.isArray(a.identity) && Array.isArray(b.identity)) return sameInput(a.identity, b.identity);
@@ -242,7 +254,7 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
               e.key === call.key &&
               e.evaluation.outcome === 'success' &&
               isKnown(e) &&
-              sameInput(e.identity ?? e.input, call.identity ?? call.input),
+              surelySameInput(e.identity ?? e.input, call.identity ?? call.input),
           ),
     )
     .map((e) => e.receipt);

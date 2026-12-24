@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeToolName, summarize, verify, type Receipt } from '../src/index.js';
+import { normalizeToolName, summarize, verify, type Receipt, type ToolRule } from '../src/index.js';
 
 const good = (id: string, tool: string): Receipt => ({ id, tool, output: { success: true } });
 const bad = (id: string, tool: string): Receipt => ({ id, tool, output: { success: false } });
@@ -106,6 +106,19 @@ describe('4.4 overall result', () => {
     const rules = [{ tool: 'Twilio', success: { kind: 'pathExists', path: 'sid' } as const }];
     expect(verify({ claims: [], receipts }).ok).toBe(true);
     expect(verify({ claims: [], receipts, rules })).toMatchObject({ ok: false, failedCalls: receipts });
+  });
+
+  it('merges rules for the same tool, a later field winning', () => {
+    const receipts: Receipt[] = [{ id: 'a', tool: 'twilio', output: { sid: null } }];
+    const success = { kind: 'pathExists', path: 'sid' } as const;
+    const failed = (...rules: ToolRule[]) => verify({ claims: [], receipts, rules }).failedCalls.length;
+    expect(failed({ tool: 'twilio', success }, { tool: 'Twilio', effect: 'write' })).toBe(1);
+    expect(failed({ tool: 'twilio', success }, { tool: 'Twilio', effect: 'read' })).toBe(0);
+    expect(failed({ tool: 'twilio', effect: 'read' }, { tool: 'Twilio', success, effect: 'write' })).toBe(1);
+    const other = { kind: 'pathAbsent', path: 'sid' } as const;
+    expect(failed({ tool: 'twilio', success }, { tool: 'twilio', success: other })).toBe(0);
+    const unset = { tool: 'twilio', success: undefined } as unknown as ToolRule;
+    expect(failed({ tool: 'twilio', success }, unset)).toBe(1);
   });
 
   describe('required tools', () => {

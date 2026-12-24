@@ -14,6 +14,8 @@ export type CheckConfig = {
 	failOnUnclaimedEffects: boolean;
 	failOnRepeatedCalls: boolean;
 	allowRecoveredCalls: boolean;
+	/** From `rulesProblem`. The item is not verified when this is set. */
+	rulesProblem?: string;
 };
 
 export type CheckResult = {
@@ -37,6 +39,8 @@ export type RuleRow = {
 const UNRECORDED_ARGUMENTS = ['id', 'log', 'type'];
 /** Names n8n adds to `toolInput` for calls to MCP tools. */
 const ADDED_ARGUMENTS = ['tool', '_n8nOriginalToolArg'];
+/** The kinds of parts in the content of an MCP tool result. */
+const MCP_PART_TYPES = ['text', 'image', 'audio', 'resource', 'resource_link'];
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
 	typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -55,13 +59,21 @@ function errorText(observation: unknown, fallback: string): string {
 	return fallback;
 }
 
+/** Whether a value is the `content` of an MCP tool result: a list of texts, images and the like. */
+const isMcpContent = (v: unknown): v is unknown[] =>
+	Array.isArray(v) &&
+	v.length > 0 &&
+	v.every((part) => isObject(part) && MCP_PART_TYPES.includes(text(part.type)));
+
 /**
  * Peels off the packaging n8n puts around a tool result, so rules and
  * heuristics see the result itself:
  * - a JSON string is parsed;
  * - a list with exactly one item becomes that item;
  * - an object whose only field is `response` (what the Code Tool and other
- *   text-returning tools produce) becomes the value of that field.
+ *   text-returning tools produce) becomes the value of that field;
+ * - an object whose `response` is the content of an MCP result gets the form MCP
+ *   itself uses, `{ content: [...] }`, by which the core library knows it.
  * Longer lists, empty lists and plain text are kept as they are.
  */
 export function unwrap(observation: unknown): unknown {
@@ -69,6 +81,9 @@ export function unwrap(observation: unknown): unknown {
 	for (let depth = 0; depth < 4; depth++) {
 		if (Array.isArray(output) && output.length === 1) {
 			output = output[0];
+		} else if (isObject(output) && isMcpContent(output.response)) {
+			const { response: content, ...rest } = output;
+			return { content, ...rest };
 		} else if (isObject(output) && Object.keys(output).length === 1 && 'response' in output) {
 			output = parseOutput(output.response);
 		} else {
@@ -209,6 +224,19 @@ function ruleValue(raw: unknown): unknown {
 	}
 }
 
+const PATH_CHECKS = ['pathEquals', 'pathExists', 'pathAbsent'];
+
+/** What is wrong with the rows, if anything: a check that needs a field but names none would be skipped. */
+export function rulesProblem(rows: RuleRow[]): string | undefined {
+	const row = rows.find(
+		({ tool, successCheck, path }) =>
+			text(tool) !== '' &&
+			PATH_CHECKS.includes(text(successCheck)) &&
+			!/[^.\s]/.test(text(path)),
+	);
+	return row && `the rule for "${text(row.tool)}" has a Success Check but no Field`;
+}
+
 export function rulesFromRows(rows: RuleRow[]): ToolRule[] {
 	const rules: ToolRule[] = [];
 	for (const row of rows) {
@@ -270,6 +298,14 @@ export function checkItem(json: Record<string, unknown>, config: CheckConfig): C
 		},
 	});
 
+	if (config.rulesProblem !== undefined) {
+		verdict.ok = false;
+		return {
+			verdict,
+			stepsMissing,
+			summary: `Not verified: Tool Rules are incomplete: ${config.rulesProblem}.`,
+		};
+	}
 	if (stepsMissing) {
 		verdict.ok = false;
 		return {

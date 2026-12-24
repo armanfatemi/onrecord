@@ -1,4 +1,4 @@
-import { getPath, parseOutput, show } from './evaluate.js';
+import { getPath, isInexact, isPath, parseOutput, show } from './evaluate.js';
 
 /**
  * How a call's recorded input compares with the claimed arguments.
@@ -27,30 +27,58 @@ export function plainInput(input: unknown): unknown {
   }
 }
 
-const isDecimalOf = (text: unknown, number: unknown): boolean =>
-  typeof text === 'string' && typeof number === 'number' && /^-?\d+(\.\d+)?$/.test(text) && String(number) === text;
+/** 'unknown': equal as far as can be seen, but with numbers that may have been rounded; see `isInexact`. */
+type Equality = 'same' | 'unknown' | 'different';
 
-const sameScalar = (a: unknown, b: unknown): boolean => a === b || isDecimalOf(a, b) || isDecimalOf(b, a);
+const isDecimal = (v: unknown): v is string => typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v);
 
-function same(a: unknown, b: unknown): boolean {
+/** Compares two values that are not both lists or both objects. `20` and `"20"` are the same. */
+function compareScalars(a: unknown, b: unknown): Equality {
+  if (a === b) return isInexact(a) ? 'unknown' : 'same';
+  const [text, number] = typeof a === 'string' ? [a, b] : [b, a];
+  if (!isDecimal(text) || typeof number !== 'number') return 'different';
+  if (isInexact(number)) return Number(text) === number ? 'unknown' : 'different';
+  return String(number) === text ? 'same' : 'different';
+}
+
+function compareValues(a: unknown, b: unknown): Equality {
+  let pairs: Array<[unknown, unknown]>;
   if (Array.isArray(a) && Array.isArray(b)) {
-    return a.length === b.length && a.every((item, i) => same(item, b[i]));
-  }
-  if (isObject(a) && isObject(b)) {
+    if (a.length !== b.length) return 'different';
+    pairs = a.map((item, i) => [item, b[i]]);
+  } else if (isObject(a) && isObject(b)) {
     const keys = Object.keys(a);
-    return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && same(a[key], b[key]));
+    if (keys.length !== Object.keys(b).length || !keys.every((key) => Object.hasOwn(b, key))) return 'different';
+    pairs = keys.map((key) => [a[key], b[key]]);
+  } else {
+    return compareScalars(a, b);
   }
-  return sameScalar(a, b);
+  let equality: Equality = 'same';
+  for (const [x, y] of pairs) {
+    const next = compareValues(x, y);
+    if (next === 'different') return next;
+    if (next === 'unknown') equality = next;
+  }
+  return equality;
 }
 
-/** True when two plain inputs are the same, whatever the order of their keys. */
-export function sameInput(a: unknown, b: unknown): boolean {
+function compareInputs(a: unknown, b: unknown): Equality {
   try {
-    return same(a, b);
+    return compareValues(a, b);
   } catch {
-    return false; // Nested too deeply to compare.
+    return 'different'; // Nested too deeply to compare.
   }
 }
+
+/**
+ * True when two plain inputs show no difference, whatever the order of their
+ * keys. Whole numbers above Number.MAX_SAFE_INTEGER may still differ, because
+ * reading them from JSON rounds them.
+ */
+export const sameInput = (a: unknown, b: unknown): boolean => compareInputs(a, b) !== 'different';
+
+/** Like `sameInput`, but false when a number may have been rounded. */
+export const surelySameInput = (a: unknown, b: unknown): boolean => compareInputs(a, b) === 'same';
 
 /**
  * True when two plain inputs are the same, or could be: arguments named in
@@ -75,7 +103,7 @@ export function isFullyRecorded(input: unknown, unrecorded: ReadonlySet<string>)
  */
 export function identityOf(input: unknown, paths: unknown): unknown[] | 'missing' | undefined {
   if (!Array.isArray(paths) || paths.length === 0) return undefined;
-  if (!paths.every((path): path is string => typeof path === 'string' && /[^.\s]/.test(path))) return undefined;
+  if (!paths.every(isPath)) return undefined;
   const values = paths.map((path) => getPath(input, path) ?? null);
   return values.includes(null) ? 'missing' : values;
 }
@@ -92,14 +120,21 @@ export function countValues(value: unknown): number {
 
 const quoted = (value: unknown): string => (typeof value === 'string' ? `"${show(value)}"` : show(value));
 
-/** One phrase per claimed value the call does not have. */
-function differences(claimed: Record<string, unknown>, actual: Record<string, unknown>, prefix = ''): string[] {
+/** One phrase per claimed value the call does not have. Names those that could not be compared in `unsure`. */
+function differences(
+  claimed: Record<string, unknown>,
+  actual: Record<string, unknown>,
+  unsure: string[],
+  prefix = '',
+): string[] {
   return Object.entries(claimed).flatMap(([key, value]) => {
     const name = `${prefix}${key}`;
     if (!Object.hasOwn(actual, key)) return [`without ${name}, but the claim says ${name}: ${quoted(value)}`];
     const found = actual[key];
-    if (isObject(value) && isObject(found)) return differences(value, found, `${name}.`);
-    return same(value, found) ? [] : [`with ${name}: ${quoted(found)}, but the claim says ${name}: ${quoted(value)}`];
+    if (isObject(value) && isObject(found)) return differences(value, found, unsure, `${name}.`);
+    const equality = compareValues(value, found);
+    if (equality === 'unknown') unsure.push(name);
+    return equality !== 'different' ? [] : [`with ${name}: ${quoted(found)}, but the claim says ${name}: ${quoted(value)}`];
   });
 }
 
@@ -114,9 +149,12 @@ export function compareInput(claimed: unknown, actual: unknown, unrecorded: Read
   try {
     const lost = Object.keys(claimed).filter((key) => unrecorded.has(key) && !Object.hasOwn(actual, key));
     const checkable = Object.fromEntries(Object.entries(claimed).filter(([key]) => !lost.includes(key)));
-    const found = differences(checkable, actual);
+    const unsure: string[] = [];
+    const found = differences(checkable, actual, unsure);
     if (found[0] !== undefined) return { result: 'mismatch', count: found.length, difference: found[0] };
-    return lost.length > 0 ? { result: 'unknown', why: `the record leaves out ${lost.join(', ')}` } : { result: 'match' };
+    if (lost.length > 0) return { result: 'unknown', why: `the record leaves out ${lost.join(', ')}` };
+    if (unsure.length > 0) return { result: 'unknown', why: `numbers this large are not exact in ${unsure.join(', ')}` };
+    return { result: 'match' };
   } catch {
     return { result: 'unknown', why: 'its arguments are nested too deeply to compare' };
   }

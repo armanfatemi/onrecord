@@ -57,6 +57,47 @@ describe('4.2 step 2: success rules', () => {
       expect(outcome('{broken', rule)).toBe('undetermined');
     }
   });
+  it('pathAbsent is undetermined when the path cannot show what the output holds', () => {
+    const absent = (output: unknown, path = 'error_code') => outcome(output, { kind: 'pathAbsent', path });
+    const mcp = (text: string, extra = {}) => ({ content: [{ type: 'text', text }], ...extra });
+    for (const output of [[{ error_code: 30003 }], [{ id: 1 }], [], mcp('{"error_code":5}', { isError: true }), mcp('done'), { content: [] }]) {
+      expect(absent(output)).toBe('undetermined');
+      expect(absent(JSON.stringify(output))).toBe('undetermined');
+    }
+    expect(absent(mcp('{"error_code":5}'), 'content[0].error_code')).toBe('undetermined');
+    expect(absent({ items: [{ error_code: 5 }] }, 'items.error_code')).toBe('undetermined');
+    expect(absent({ error: 'boom' }, 'error.code')).toBe('undetermined');
+    expect(absent(['error 5'], '[0].error_code')).toBe('undetermined');
+  });
+  it('pathAbsent still decides when the path fits the output', () => {
+    const absent = (output: unknown, path: string) => outcome(output, { kind: 'pathAbsent', path });
+    expect(absent([{ id: 1 }], '[0].error_code')).toBe('success');
+    expect(absent([{ error_code: 1 }], '[0].error_code')).toBe('failure');
+    expect(absent([], '[0]')).toBe('success');
+    expect(absent({ data: null }, 'data.error_code')).toBe('success');
+    expect(absent({}, 'data.error_code')).toBe('success');
+    expect(absent({ content: 'text' }, 'error_code')).toBe('success');
+    const mcp = { content: [], structuredContent: { id: 1 } };
+    expect(absent(mcp, 'structuredContent.error_code')).toBe('success');
+    expect(absent({ content: [] }, 'structuredContent.error_code')).toBe('undetermined');
+    expect(absent(mcp, 'isError')).toBe('success');
+    expect(absent({ ...mcp, isError: true }, 'isError')).toBe('failure');
+  });
+  it('is never met by a path that names no field', () => {
+    for (const path of ['.', '', ' ', '..', ' . ', undefined as unknown as string]) {
+      for (const output of [{ success: false }, { success: true }, [1]]) {
+        expect(outcome(output, { kind: 'pathExists', path })).toBe('undetermined');
+        expect(outcome(output, { kind: 'pathAbsent', path })).toBe('undetermined');
+        expect(outcome(output, { kind: 'pathEquals', path, value: output })).toBe('undetermined');
+      }
+    }
+    expect(evaluateReceipt(call({}), { kind: 'pathExists', path: '.' }).reason).toBe(
+      'Stripe Refund was called, but its success rule names no field to check.',
+    );
+  });
+  it('does not know a rule of another kind', () => {
+    expect(outcome({ id: 1 }, { kind: 'exists', path: 'id' } as unknown as SuccessRule)).toBe('undetermined');
+  });
   it('explains failures in plain language', () => {
     expect(evaluateReceipt(call({}), { kind: 'pathExists', path: 'sid' }).reason).toBe('Stripe Refund did not return sid.');
     expect(evaluateReceipt(call({ sid: 'SM1' }), { kind: 'pathExists', path: 'sid' }).reason).toBe('Stripe Refund returned sid.');
@@ -73,6 +114,9 @@ describe('4.2 step 3: default heuristics', () => {
     [{ status: 'error' }, 'Stripe Refund responded with status: error.'],
     [{ status: 'Failed' }, 'Stripe Refund responded with status: Failed.'],
     [{ status: 'failure' }, 'Stripe Refund responded with status: failure.'],
+    [{ content: [{ type: 'text', text: 'No such order' }], isError: true }, 'Stripe Refund responded with isError: true.'],
+    [{ success: true, error: new Error('boom') }, 'Stripe Refund responded with an error: boom.'],
+    [{ success: true, error: new TypeError() }, 'Stripe Refund responded with an error: TypeError.'],
     [{ success: true, error: 'late failure' }, 'Stripe Refund responded with an error: late failure.'],
     ['{"success":false,"error":"invalid_currency"}', 'Stripe Refund responded with success: false.'],
   ])('failure: %j', (output, reason) => {
@@ -96,6 +140,11 @@ describe('4.2 step 3: default heuristics', () => {
     [{ error: '' }],
     [{ errors: [] }],
     [{ error: {} }],
+    [{ error: Object.create(null) as unknown }],
+    [{ content: [{ type: 'text', text: 'done' }] }],
+    [{ content: [{ type: 'text', text: 'done' }], isError: false }],
+    [{ content: 'text', isError: true }],
+    [{ isError: true }],
     [{ data: { success: false } }],
     [[{ success: false }]],
     ['done'],

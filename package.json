@@ -15,6 +15,7 @@
     "url": "https://github.com/armanfatemi/onrecord/issues"
   },
   "workspaces": [
+    "packages/core",
     "packages/*"
   ],
   "scripts": {

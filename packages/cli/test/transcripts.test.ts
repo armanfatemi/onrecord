@@ -302,18 +302,15 @@ describe('details per format', () => {
     expectRejected(await check('openai-responses', { output: [answer], other: [call] }), '"other" holds tool calls');
   });
 
-  it('openai-responses: accepts only what the provider ran itself', async () => {
+  it('openai-responses: accepts what the provider ran itself, and tool searches', async () => {
     const search = (execution?: string) => [
       { type: 'tool_search_call', call_id: null, arguments: {}, execution },
       { type: 'tool_search_output', call_id: null, tools: [], execution },
       answer,
     ];
     const hosted = pair('shell_call', { action: { commands: ['x'] }, environment: { type: 'container_reference', container_id: 'k' } }, { output: [{ stdout: 'x', stderr: '', outcome: { type: 'exit', exit_code: 0 } }] });
-    for (const items of [search('server'), hosted, pair('clock_call', {}, { output: '2026-01-01T00:00:00Z' })]) {
+    for (const items of [search('server'), search('client'), search(), hosted, pair('clock_call', {}, { output: '2026-01-01T00:00:00Z' })]) {
       expect(await check('openai-responses', items)).toMatchObject({ code: 0, err: '' });
-    }
-    for (const items of [search('client'), search()]) {
-      expectRejected(await check('openai-responses', items), '"tool_search_call", which is not read');
     }
   });
 

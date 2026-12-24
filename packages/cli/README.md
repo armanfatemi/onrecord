@@ -188,8 +188,8 @@ wrong `--format` does not look the same, the exit code is 2 when:
   `messages`;
 - a tool result has no call with its id before it, or the transcript is empty;
 - an `openai-responses` call or output is not read, such as a new kind of tool
-  that your code runs. Tools that OpenAI runs itself, such as web search, are
-  accepted without being checked;
+  that your code runs. Tools that OpenAI runs itself, such as web search, and
+  tool search, which only looks something up, are accepted without being checked;
 - an `ai-sdk` step has an entry in `toolCalls` or `toolResults` that is not in its
   `content`.
 

@@ -1,0 +1,74 @@
+[
+  {
+    "output": {
+      "reply": "Issued a $20 refund.",
+      "actions": [
+        {
+          "tool": "stripe_refund",
+          "description": "Refund issued",
+          "input": {
+            "charge": "ch_1042",
+            "amount": 20
+          }
+        }
+      ]
+    },
+    "intermediateSteps": [
+      {
+        "action": {
+          "tool": "stripe_refund",
+          "toolInput": {
+            "charge": "ch_1042",
+            "amount": 50
+          },
+          "log": "Calling stripe_refund",
+          "messageLog": [
+            {
+              "lc_serializable": true,
+              "lc_kwargs": {
+                "content": [],
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "name": "stripe_refund",
+                    "args": {
+                      "charge": "ch_1042",
+                      "amount": 50
+                    },
+                    "type": "tool_call"
+                  }
+                ],
+                "invalid_tool_calls": [],
+                "additional_kwargs": {},
+                "response_metadata": {}
+              },
+              "lc_namespace": [
+                "langchain_core",
+                "messages"
+              ],
+              "content": [],
+              "additional_kwargs": {},
+              "response_metadata": {},
+              "type": "ai",
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "name": "stripe_refund",
+                  "args": {
+                    "charge": "ch_1042",
+                    "amount": 50
+                  },
+                  "type": "tool_call"
+                }
+              ],
+              "invalid_tool_calls": []
+            }
+          ],
+          "toolCallId": "call_1",
+          "type": "tool_call"
+        },
+        "observation": "[{\"response\":\"{\\\"success\\\":true,\\\"amount\\\":50}\"}]"
+      }
+    ]
+  }
+]

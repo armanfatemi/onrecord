@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { checkItem, rulesFromRows, unwrap, type CheckConfig } from '../nodes/VerifyAgent/adapter';
+import argumentNames from '../../../fixtures/n8n-2.50.9/argument-names.agent-output.json';
 import ghostSms from '../../../fixtures/n8n-2.50.9/ghost-sms-required-tool.agent-output.json';
+import repeatedSms from '../../../fixtures/n8n-2.50.9/repeated-sms.agent-output.json';
 import smsVerified from '../../../fixtures/n8n-2.50.9/sms-verified.agent-output.json';
 import strictClaims from '../../../fixtures/n8n-2.50.9/strict-structured-claims.agent-output.json';
 import falseSuccess from '../../../fixtures/n8n-2.50.9/stripe-false-success.agent-output.json';
+import wrongAmount from '../../../fixtures/n8n-2.50.9/wrong-refund-amount.agent-output.json';
 
 const files: Record<string, unknown> = {
+	'argument-names': argumentNames,
 	'ghost-sms-required-tool': ghostSms,
+	'repeated-sms': repeatedSms,
 	'sms-verified': smsVerified,
 	'strict-structured-claims': strictClaims,
 	'stripe-false-success': falseSuccess,
+	'wrong-refund-amount': wrongAmount,
 };
 const captured = (name: string) => (files[name] as Array<Record<string, unknown>>)[0];
 
@@ -63,6 +69,48 @@ describe('agent output captured from n8n 2.50.9 (AI Agent 3.1)', () => {
 			['lookup_customer', 'verified', 'accepted'],
 			['send_sms', 'failed', 'none'],
 		]);
+	});
+
+	it('wrong amount: the claim says 20, the call says 50', () => {
+		const item = captured('wrong-refund-amount');
+		const result = checkItem(item, config({ claimsField: 'output.actions' }));
+		expect(result.verdict.ok).toBe(false);
+		expect(result.verdict.claims).toMatchObject([{ status: 'failed' }]);
+		expect(result.summary).toContain('amount: 50, but the claim says amount: 20');
+		expect(checkItem(item, config()).verdict.ok).toBe(true);
+	});
+
+	it('repeated call: listed always, not verified only with the option on', () => {
+		const item = captured('repeated-sms');
+		const off = checkItem(item, config());
+		expect(off.verdict.repeatedCalls).toHaveLength(1);
+		expect(off.verdict.ok).toBe(true);
+		expect(checkItem(item, config({ failOnRepeatedCalls: true })).verdict.ok).toBe(false);
+	});
+
+	it('n8n drops the arguments id, log and type, but only at the top level', () => {
+		const item = captured('argument-names');
+		const [step] = item.intermediateSteps as Array<{
+			action: { toolInput: unknown };
+			observation: string;
+		}>;
+		const author = { id: 'U1', log: 'x', type: 'agent' };
+		const kept = { text: 'Called back.', author };
+		expect(step.action.toolInput).toEqual(kept);
+		// The tool itself did get them.
+		expect(unwrap(step.observation)).toEqual({
+			success: true,
+			received: { id: 'T7', log: 'support', type: 'internal', ...kept },
+		});
+
+		const statusOf = (input: object) =>
+			checkItem(
+				{ ...item, claims: [{ tool: 'add_note', input }] },
+				config({ claimsField: 'claims' }),
+			).verdict.claims[0].status;
+		expect(statusOf({ id: 'T7', text: 'Called back.' })).toBe('unverified');
+		expect(statusOf(kept)).toBe('verified');
+		expect(statusOf({ author: { ...author, id: 'U2' } })).toBe('failed');
 	});
 });
 

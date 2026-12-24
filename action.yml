@@ -22,6 +22,9 @@ inputs:
   fail-on-repeated-calls:
     description: Fail when an action was repeated with the same arguments (true or false).
     default: 'false'
+  allow-recovered-calls:
+    description: Accept a failed call that was retried with the same arguments and then succeeded (true or false).
+    default: 'false'
 outputs:
   cli:
     description: Path of the onrecord command, to run with node in later steps.
@@ -45,4 +48,5 @@ runs:
         ONRECORD_FAIL_ON_UNVERIFIED: ${{ inputs.fail-on-unverified }}
         ONRECORD_FAIL_ON_UNCLAIMED_EFFECTS: ${{ inputs.fail-on-unclaimed-effects }}
         ONRECORD_FAIL_ON_REPEATED_CALLS: ${{ inputs.fail-on-repeated-calls }}
+        ONRECORD_ALLOW_RECOVERED_CALLS: ${{ inputs.allow-recovered-calls }}
       run: bash "$GITHUB_ACTION_PATH/scripts/action-check.sh"

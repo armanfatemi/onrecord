@@ -130,6 +130,35 @@ describe('flags', () => {
     expectRejected(await run(['check', file({ claims: [{ tool: 'refund', input: 20 }], receipts: [call] })]), 'claims[0].input');
   });
 
+  it('--allow-recovered-calls accepts a retry that succeeded, and nothing else', async () => {
+    const failed = { ...receipt('send_sms', { success: false }), input: { to: 'a' } };
+    const retry = { ...receipt('send_sms', { success: true }, 'step-1'), input: { to: 'a' } };
+    const name = file({ claims: [], receipts: [failed, retry] });
+    const off = await run(['check', name]);
+    expect(off.code).toBe(1);
+    expect(off.out).toContain('Call step-0: send_sms responded with success: false. A later retry succeeded.');
+    expect((await run(['check', name, '--allow-recovered-calls'])).code).toBe(0);
+
+    const other = { ...receipt('refund', { success: false }, 'step-2'), input: { order: 1 } };
+    const mixed = await run(['check', file({ claims: [], receipts: [failed, retry, other] }), '--allow-recovered-calls']);
+    expect(mixed.code).toBe(1);
+    expect(mixed.out).toContain('Call step-2');
+    expect(mixed.out).not.toContain('Call step-0');
+  });
+
+  it('allowRecoveredCalls in the config wins over the run, and the flag over the config', async () => {
+    const failed = { ...receipt('send_sms', { success: false }), input: { to: 'a' } };
+    const retry = { ...receipt('send_sms', { success: true }, 'step-1'), input: { to: 'a' } };
+    const name = file({ claims: [], receipts: [failed, retry], options: { allowRecoveredCalls: true } });
+    const off = file({ options: { allowRecoveredCalls: false } });
+    const on = file({ options: { allowRecoveredCalls: true } });
+    const plain = file({ claims: [], receipts: [failed, retry] });
+    expect((await run(['check', name])).code).toBe(0);
+    expect((await run(['check', name, '--config', off])).code).toBe(1);
+    expect((await run(['check', plain, '--config', on])).code).toBe(0);
+    expect((await run(['check', plain, '--config', off, '--allow-recovered-calls'])).code).toBe(0);
+  });
+
   it('--fail-on-repeated-calls', async () => {
     const call = { ...receipt('send_sms', { success: true }), input: { to: 'a' } };
     const name = file({ claims: [], receipts: [call, { ...call, id: 'step-1' }] });
@@ -320,6 +349,7 @@ describe('--json', () => {
           undeterminedCalls: [{ id: 'step-2', tool: 'send_mail', reason: unknown }],
           unclaimedEffects: [{ id: 'step-1', tool: 'send_sms', reason: 'send_sms responded with success: true.' }],
           repeatedCalls: [],
+          recoveredCalls: [],
           missingRequired: ['log_ticket'],
           unverifiedRequired: ['send_mail'],
         },

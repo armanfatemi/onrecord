@@ -54,7 +54,7 @@ const providers: Record<string, { read: (value: never) => Receipt[]; calls: (c: 
 const OK = '{"success":true}';
 const BAD = '{"success":false}';
 
-describe.each(Object.entries(providers))('%s: every adapter', (_name, { read, calls, results }) => {
+describe.each(Object.entries(providers))('%s: every adapter', (name, { read, calls, results }) => {
   const run = (...messages: unknown[][]) => read(messages.flat() as never);
 
   it('joins parallel calls by id, in call order, whatever order the results come in', () => {
@@ -105,6 +105,21 @@ describe.each(Object.entries(providers))('%s: every adapter', (_name, { read, ca
     );
     expect(ids(receipts)).toEqual(['a', 'a#2']);
     expect(outcomes(receipts)).toEqual(['failure', 'success']);
+  });
+
+  it('gives a result to the latest message that used its id, not to an earlier unanswered call', () => {
+    // Responses items do not show where a response ends, but a user message does.
+    const between = name === 'OpenAI Responses' ? [{ type: 'message', role: 'user', content: 'Go on' }] : [];
+    for (const id of [{ id: 'call_0' }, {}]) {
+      const receipts = run(
+        calls([{ ...id, tool: 'refund', input: { order: 'A' } }]),
+        between,
+        calls([{ ...id, tool: 'refund', input: { order: 'B' } }]),
+        results([{ ...id, tool: 'refund', text: OK }]),
+      );
+      expect(receipts.map((r) => r.input)).toEqual([{ order: 'A' }, { order: 'B' }]);
+      expect(outcomes(receipts)).toEqual(['undetermined', 'success']);
+    }
   });
 
   it('does not let a missing id borrow the result of another call', () => {
@@ -166,6 +181,28 @@ describe('ambiguous ids', () => {
     ]);
     expect(outcomes(receipts)).toEqual(['undetermined', 'success']);
   });
+  it('gives results out in order per tool when they name it', () => {
+    const receipts = receiptsFromLangChain([
+      { type: 'ai', tool_calls: ['refund', 'sms', 'refund', 'sms'].map((name) => ({ id: 'same', name, args: {} })) },
+      ...[['sms', BAD], ['refund', OK], ['sms', OK], [undefined, BAD]].map(([name, content]) => ({ type: 'tool', tool_call_id: 'same', name, content })),
+    ]);
+    // Only one call is left for the last result, so it needs no name.
+    expect(outcomes(receipts)).toEqual(['success', 'failure', 'failure', 'success']);
+  });
+  it('reads many calls with one id in roughly linear time', () => {
+    const N = 20_000;
+    const call = { type: 'function_call', call_id: 'same', name: 't', arguments: '{}' };
+    const result = { type: 'function_call_output', call_id: 'same', output: OK };
+    const inTurns = Array.from({ length: N }, () => [call, result]).flat();
+    const parallel = [...Array<unknown>(N).fill(call), ...Array<unknown>(N).fill(result)];
+    for (const items of [inTurns, parallel]) {
+      const start = performance.now();
+      const receipts = receiptsFromOpenAIResponses(items);
+      // Takes some 20 ms. Comparing every call with every other takes 10 s or more.
+      expect(performance.now() - start).toBeLessThan(2_000);
+      expect(receipts.at(-1)).toEqual({ id: `same#${N}`, tool: 't', input: {}, output: { success: true } });
+    }
+  }, 60_000);
   it('makes ids that do not clash with real ones', () => {
     const receipts = receiptsFromOpenAIChat([
       { role: 'assistant', tool_calls: ['call-1', undefined, 'a', 'a', 'a#2'].map((id) => ({ id, function: { name: 't', arguments: '{}' } })) },
@@ -247,6 +284,97 @@ describe('receiptsFromOpenAIResponses', () => {
   });
 });
 
+describe('receiptsFromOpenAIResponses: tools the developer runs', () => {
+  const read = (...items: unknown[]) => receiptsFromOpenAIResponses(items);
+  const exit = (exit_code: number, stderr = '') => ({ stdout: 'out', stderr, outcome: { type: 'exit', exit_code } });
+  const timeout = { stdout: '', stderr: '', outcome: { type: 'timeout' } };
+
+  const operation = { type: 'update_file', path: 'a.ts', diff: '@@' };
+  const patch = { type: 'apply_patch_call', id: 'apc_1', call_id: 'a', status: 'completed', operation };
+  const patched = { type: 'apply_patch_call_output', call_id: 'a' };
+  const action = { commands: ['ls', 'npm test'], timeout_ms: null, max_output_length: null };
+  const shell = { type: 'shell_call', id: 'sh_1', call_id: 'a', status: 'completed', action };
+  const ran = { type: 'shell_call_output', call_id: 'a' };
+  const local = { type: 'local_shell_call', id: 'lsh_1', call_id: 'a', status: 'completed', action: { type: 'exec', command: ['ls'], env: {} } };
+  const actions = [{ type: 'click', button: 'left', x: 1, y: 2 }];
+  const computer = { type: 'computer_call', id: 'cu_1', call_id: 'a', status: 'completed', pending_safety_checks: [], actions };
+  const screenshot = { type: 'computer_screenshot', image_url: 'data:image/png;base64,AAAA' };
+
+  it('keeps a call without an output, as undetermined', () => {
+    const receipts = [patch, shell, local, computer].map((call) => read(call)[0]);
+    expect(receipts).toEqual([
+      { id: 'a', tool: 'apply_patch', input: operation },
+      { id: 'a', tool: 'shell', input: action },
+      { id: 'a', tool: 'local_shell', input: local.action },
+      { id: 'a', tool: 'computer', input: { actions } },
+    ]);
+    expect(outcomes(receipts as Receipt[])).toEqual(Array(4).fill('undetermined'));
+  });
+  it('reads a failed patch', () => {
+    expect(read(patch, { ...patched, status: 'failed', output: 'permission denied' })).toEqual([
+      { id: 'a', tool: 'apply_patch', input: operation, output: { status: 'failed', output: 'permission denied' }, error: 'permission denied' },
+    ]);
+    expect(read(patch, { ...patched, status: 'failed', output: null })[0]?.error).toBe('the tool failed');
+  });
+  it('keeps the status of an applied patch, so that a rule can check it', () => {
+    const receipts = read(patch, { ...patched, status: 'completed' });
+    expect(receipts[0]?.output).toEqual({ status: 'completed' });
+    expect(outcomes(receipts)).toEqual(['undetermined']);
+    expect(evaluateReceipt(receipts[0] as Receipt, { kind: 'pathEquals', path: 'status', value: 'completed' }).outcome).toBe('success');
+  });
+  it.each([
+    [[exit(1, 'no such file')], 'exit code 1: no such file'],
+    [[exit(0), exit(2)], 'exit code 2'],
+    [[exit(-1), exit(0)], 'exit code -1'],
+    [[timeout], 'the command timed out'],
+  ])('reads a failed shell command from %j', (output, error) => {
+    expect(read(shell, { ...ran, output })).toEqual([{ id: 'a', tool: 'shell', input: action, output, error }]);
+  });
+  it('keeps the exit codes of commands that worked', () => {
+    const [receipt] = read(shell, { ...ran, status: 'completed', output: [exit(0)] });
+    expect(receipt).toEqual({ id: 'a', tool: 'shell', input: action, output: [exit(0)] });
+    expect(evaluateReceipt(receipt as Receipt, { kind: 'pathEquals', path: '[0].outcome.exit_code', value: 0 }).outcome).toBe('success');
+  });
+  it('sees a failure in an output that was cut off, but trusts nothing else in it', () => {
+    expect(outcomes(read(shell, { ...ran, status: 'incomplete', output: [exit(1)] }))).toEqual(['failure']);
+    expect(read(shell, { ...ran, status: 'incomplete', output: [exit(0)] })[0]).not.toHaveProperty('output');
+    expect(read(computer, { type: 'computer_call_output', call_id: 'a', status: 'in_progress', output: screenshot })[0]).not.toHaveProperty('output');
+  });
+  it('does not read shell calls that ran in a container of OpenAI', () => {
+    const hosted = { ...shell, environment: { type: 'container_reference', container_id: 'cntr_1' } };
+    expect(read(hosted, { ...ran, output: [exit(1)] })).toEqual([]);
+    expect(read({ ...shell, environment: { type: 'local' } }, { ...ran, output: [exit(1)] })).toHaveLength(1);
+  });
+  it('joins a local_shell output by call_id, or by id as the types have it', () => {
+    const output = { type: 'local_shell_call_output', output: '{"stdout":"","exit_code":1}' };
+    for (const key of ['id', 'call_id']) {
+      expect(read(local, { ...output, [key]: 'a' })[0]).toMatchObject({ tool: 'local_shell', output: { stdout: '', exit_code: 1 }, error: 'exit code 1' });
+    }
+    expect(outcomes(read(local, { ...output, id: 'a', output: '{"exit_code":0}' }))).toEqual(['undetermined']);
+    expect(read(local, { ...output, id: 'a', output: 'a.txt' })[0]?.output).toBe('a.txt');
+  });
+  it('reads computer calls, with one action or several', () => {
+    const { actions: _, ...preview } = computer;
+    const result = { type: 'computer_call_output', call_id: 'a', output: screenshot };
+    expect(read({ ...preview, action: actions[0] }, result)).toEqual([{ id: 'a', tool: 'computer', input: { actions }, output: screenshot }]);
+    // The image is not copied into the error.
+    expect(read(computer, { ...result, status: 'failed' })[0]?.error).toBe('the tool failed');
+  });
+  it('does not read items that the provider runs', () => {
+    const types = ['web_search_call', 'file_search_call', 'code_interpreter_call', 'image_generation_call', 'clock_call', 'tool_search_call'];
+    expect(read(...types.map((type) => ({ type, id: 'x', call_id: 'x', status: 'failed' })))).toEqual([]);
+  });
+  it('never throws on malformed items', () => {
+    const outputs = [patched, ran, { type: 'local_shell_call_output', call_id: 'a' }, { type: 'computer_call_output', call_id: 'a' }];
+    for (const junk of [undefined, null, 1, 'x', {}, [], [null], [{ outcome: null }], [{ outcome: { type: 'exit', exit_code: 'x' } }]]) {
+      for (const [i, call] of [patch, shell, local, computer].entries()) {
+        const bad = { ...call, action: junk, actions: junk, operation: junk, environment: junk };
+        expect(outcomes(read(bad, { ...outputs[i], output: junk }))).toEqual(['undetermined']);
+      }
+    }
+  });
+});
+
 describe('receiptsFromAnthropic', () => {
   const run = (...results: Record<string, unknown>[]) =>
     receiptsFromAnthropic([
@@ -286,6 +414,18 @@ describe('receiptsFromAnthropic', () => {
     ]);
     expect(outcomes(receipts)).toEqual(['success']);
   });
+  it.each([
+    ['bash', { command: 'npm test' }],
+    ['str_replace_based_edit_tool', { command: 'view', path: 'a.ts' }],
+    ['left_click', { coordinate: [1, 2] }],
+  ])('reads %s, which the developer runs, like any other tool', (name, input) => {
+    const toolset_name = name === 'left_click' ? 'computer' : null;
+    const receipts = receiptsFromAnthropic([
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name, toolset_name, input }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', toolset_name, is_error: true, content: 'boom' }] },
+    ]);
+    expect(receipts).toEqual([{ id: 'a', tool: name, input, output: 'boom', error: 'boom' }]);
+  });
   it('does not accept a tool_result from the assistant', () => {
     const receipts = receiptsFromAnthropic([
       { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 't', input: {} }, { type: 'tool_result', tool_use_id: 'a', content: OK }] },
@@ -308,6 +448,17 @@ describe('receiptsFromAISDK', () => {
   it('joins a result that arrives in a later step', () => {
     const [first, second, result] = step.content;
     expect(receiptsFromAISDK([{ content: [first, second] }, { content: [result] }])).toEqual([receipt]);
+  });
+  it('starts a new turn at each step', () => {
+    const refund = (order: string) => ({ type: 'tool-call', toolCallId: 'call_0', toolName: 'refund', input: { order } });
+    const receipts = receiptsFromAISDK({
+      steps: [
+        { content: [refund('A')] },
+        { content: [refund('B'), { type: 'tool-result', toolCallId: 'call_0', toolName: 'refund', output: { success: true } }] },
+      ],
+    });
+    expect(receipts.map((r) => r.input)).toEqual([{ order: 'A' }, { order: 'B' }]);
+    expect(outcomes(receipts)).toEqual(['undetermined', 'success']);
   });
   it('reads tool-error parts', () => {
     const errors = [new Error('boom'), 'boom', { message: 'boom' }].map((error) => receiptsFromAISDK([call, { ...call, type: 'tool-error', error }])[0]?.error);

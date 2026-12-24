@@ -40,6 +40,9 @@ function list(value: unknown, where: string): asserts value is unknown[] {
 export const isToolName = (value: unknown): value is string =>
   typeof value === 'string' && normalizeToolName(value) !== '';
 
+/** Core reads a path without any key as "the whole value", which always exists. */
+export const isPath = (value: unknown): value is string => typeof value === 'string' && /[^.\s]/.test(value);
+
 const toolName = (value: unknown, where: string): void => check(isToolName(value), `${where} must be a tool name`);
 
 const optionalText = (value: unknown, where: string): void =>
@@ -56,8 +59,7 @@ function checkRule(rule: unknown, where: string): asserts rule is ToolRule {
   knownKeys(success, ['kind', 'path', 'value'], `${where}.success`);
   const { kind, path } = success;
   check(RULE_KINDS.includes(kind as string), `${where}.success.kind must be one of ${RULE_KINDS.join(', ')}`);
-  // Core reads a path without any key as "the whole output", which always exists.
-  check(typeof path === 'string' && /[^.\s]/.test(path), `${where}.success.path must name a field`);
+  check(isPath(path), `${where}.success.path must name a field`);
   check(kind !== 'pathEquals' || 'value' in success, `${where}.success.value is missing`);
 }
 
@@ -95,7 +97,7 @@ export function toSettings(value: unknown): Settings {
 export function toRun(value: unknown): VerifyInput {
   object(value, '');
   const { claims, receipts } = value;
-  check(Array.isArray(receipts), 'no "receipts" list, so there is nothing to check the claims against');
+  check(Array.isArray(receipts), 'no "receipts" list, so there is nothing to check the claims against (an agent transcript needs --format)');
   check(Array.isArray(claims), 'no "claims" list (use [] when the agent claimed nothing)');
   knownKeys(value, ['claims', 'receipts', ...SETTINGS], '');
   // Other keys inside claims and receipts are allowed: records often carry extra data.

@@ -1,18 +1,24 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { formats } from './formats.js';
+import { formats, isFormatName } from './formats.js';
 import { readConfig, readRuns } from './input.js';
 import { applySettings } from './merge.js';
 import { allVerified, checkRun, toJson, toText } from './report.js';
 import { clean } from './text.js';
-import { InputError, isToolName, type Settings } from './validate.js';
+import { InputError, isPath, isToolName, type Settings } from './validate.js';
 
 const HELP = `Usage: onrecord check <file...> [options]
 
 Checks recorded AI agent runs: did the actions the agent claims happen?
 Each file is one run, a JSON array of runs, or JSONL. Use - for stdin.
+A transcript has no claims of its own: use --require, --config or --claims.
 
 Options:
+  --format <name>               what the files hold (default: onrecord). Agent transcripts:
+                                openai-chat, openai-responses, anthropic, ai-sdk, langchain
+  --claims <path>               where a transcript holds the agent's claims, e.g. result.claims:
+                                in the transcript object, or for a plain list of messages in
+                                the JSON of the final assistant message
   --config <file>               shared rules, requiredTools and options (JSON)
   --require <tool>              tool that must have a successful call; repeatable
   --fail-on-unverified          fail when a call's success is unknown
@@ -38,6 +44,8 @@ function parse(args: string[]) {
       args,
       allowPositionals: true,
       options: {
+        format: { type: 'string', multiple: true, default: [] },
+        claims: { type: 'string', multiple: true, default: [] },
         config: { type: 'string', multiple: true, default: [] },
         require: { type: 'string', multiple: true, default: [] },
         'fail-on-unverified': { type: 'boolean', default: false },
@@ -74,7 +82,14 @@ async function main(args: string[]): Promise<number> {
   if (command !== 'check') throw usage(`unknown command "${command}"`);
   if (files.length === 0) throw usage('no files given');
   if (files.filter((file) => file === '-').length > 1) throw usage('"-" can be given once');
-  if (values.config.length > 1) throw usage('--config can be given once');
+  for (const name of ['config', 'format', 'claims'] as const) {
+    if (values[name].length > 1) throw usage(`--${name} can be given once`);
+  }
+  const [formatName = 'onrecord'] = values.format;
+  if (!isFormatName(formatName)) throw usage(`unknown format "${formatName}" (known: ${Object.keys(formats).join(', ')})`);
+  const [claimsPath] = values.claims;
+  if (claimsPath !== undefined && formatName === 'onrecord') throw usage('--claims needs a transcript --format');
+  if (claimsPath !== undefined && !isPath(claimsPath)) throw usage('--claims needs a path');
   if (!values.require.every(isToolName)) throw usage('--require needs a tool name');
 
   const flags: Settings = {
@@ -89,7 +104,7 @@ async function main(args: string[]): Promise<number> {
   const shared = applySettings(configFile === undefined ? {} : await readConfig(configFile), flags);
 
   // Read everything first, so all unusable files are named and none is skipped.
-  const read = await Promise.allSettled(files.map((file) => readRuns(file, formats.onrecord)));
+  const read = await Promise.allSettled(files.map((file) => readRuns(file, formats[formatName], claimsPath)));
   const errors = read.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []));
   if (errors.length > 0) {
     errors.forEach(printError);

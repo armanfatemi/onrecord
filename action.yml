@@ -8,7 +8,9 @@ inputs:
     description: What the files hold, for example onrecord, openai-chat or otel. See packages/cli/README.md.
     default: onrecord
   config:
-    description: File with shared rules, requiredTools and options (JSON).
+    description: >-
+      File with shared rules, requiredTools and options (JSON). Set it when others can write the
+      files that are checked: without it, the settings in those files are trusted.
     default: ''
   require:
     description: Tools that must have a successful call in every run, one per line.

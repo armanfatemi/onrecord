@@ -11,11 +11,14 @@ const HELP = `Usage: onrecord check <file...> [options]
 
 Checks recorded AI agent runs: did the actions the agent claims happen?
 Each file is one run, a JSON array of runs, or JSONL. Use - for stdin.
-A transcript has no claims of its own: use --require, --config or --claims.
+With --format otel, each trace in a file is one run.
+A transcript or trace has no claims of its own: use --require, --config or,
+for a transcript, --claims.
 
 Options:
   --format <name>               what the files hold (default: onrecord). Agent transcripts:
-                                openai-chat, openai-responses, anthropic, ai-sdk, langchain
+                                openai-chat, openai-responses, anthropic, ai-sdk, langchain.
+                                OpenTelemetry traces as OTLP/JSON: otel
   --claims <path>               where a transcript holds the agent's claims, e.g. result.claims:
                                 in the transcript object, or for a plain list of messages in
                                 the JSON of the final assistant message
@@ -89,6 +92,9 @@ async function main(args: string[]): Promise<number> {
   if (!isFormatName(formatName)) throw usage(`unknown format "${formatName}" (known: ${Object.keys(formats).join(', ')})`);
   const [claimsPath] = values.claims;
   if (claimsPath !== undefined && formatName === 'onrecord') throw usage('--claims needs a transcript --format');
+  if (claimsPath !== undefined && formatName === 'otel') {
+    throw usage('--claims cannot be used with --format otel: a trace has no fixed place for them');
+  }
   if (claimsPath !== undefined && !isPath(claimsPath)) throw usage('--claims needs a path');
   if (!values.require.every(isToolName)) throw usage('--require needs a tool name');
 
@@ -110,10 +116,12 @@ async function main(args: string[]): Promise<number> {
     errors.forEach(printError);
     return UNUSABLE;
   }
-  const runs = read.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  const recorded = read.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  const skipped = recorded.flatMap(({ skippedTraces }) => skippedTraces ?? []);
+  const skippedTraces = skipped.length === 0 ? undefined : skipped.reduce((sum, n) => sum + n, 0);
 
-  const reports = runs.map(({ file, run, input }) => checkRun(file, run, applySettings(input, shared)));
-  process.stdout.write(values.json ? toJson(reports) : toText(reports));
+  const reports = recorded.flatMap(({ runs }) => runs.map(({ input, ...run }) => checkRun(run, applySettings(input, shared))));
+  process.stdout.write(values.json ? toJson(reports, skippedTraces) : toText(reports, skippedTraces));
   return allVerified(reports) ? PASSED : NOT_VERIFIED;
 }
 

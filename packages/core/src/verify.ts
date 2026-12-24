@@ -1,4 +1,4 @@
-import { compareInput, countValues, maySameInput, plainInput, sameInput, type Comparison } from './arguments.js';
+import { compareInput, countValues, isFullyRecorded, maySameInput, plainInput, sameInput, type Comparison } from './arguments.js';
 import { assign } from './assign.js';
 import { evaluateReceipt } from './evaluate.js';
 import type {
@@ -24,7 +24,7 @@ export type Evaluated = {
   receipt: Receipt;
   key: string;
   evaluation: Evaluation;
-  /** The outcome comes from a probe that found the effect. */
+  /** Whether a probe found the effect. Undefined when no probe ran. */
   confirmed?: boolean;
   isWrite: boolean;
   input: unknown;
@@ -205,7 +205,8 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
   });
 
   const writes = evaluated.filter((entry) => entry.isWrite);
-  const failedCalls = writes.filter((e) => e.evaluation.outcome === 'failure').map((e) => e.receipt);
+  const failures = writes.filter((e) => e.evaluation.outcome === 'failure');
+  const failedCalls = failures.map((e) => e.receipt);
   const undeterminedCalls = writes.filter((e) => e.evaluation.outcome === 'undetermined').map((e) => e.receipt);
   const unclaimedEffects = writes
     .filter((e) => e.evaluation.outcome === 'success' && !used.has(e))
@@ -216,6 +217,27 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
     if (aFull === bFull) return sameInput(a.input, b.input);
     return aFull ? maySameInput(a.input, b.input, unrecorded) : maySameInput(b.input, a.input, unrecorded);
   };
+
+  // Only the same input shows that a later call was the same action: a corrected
+  // argument looks just like another action. A call that a probe found 'absent'
+  // may have done something else than it was asked, which no retry undoes.
+  const isKnown = (e: Evaluated): boolean => isFullyRecorded(e.input, missing(e));
+  const recoveredCalls = failures
+    .filter(
+      (call) =>
+        call.confirmed === undefined &&
+        isKnown(call) &&
+        writes
+          .slice(writes.indexOf(call) + 1)
+          .some(
+            (e) =>
+              e.key === call.key &&
+              e.evaluation.outcome === 'success' &&
+              isKnown(e) &&
+              sameInput(e.input, call.input),
+          ),
+    )
+    .map((e) => e.receipt);
 
   // A repeat after a failure is a retry, not a duplicate.
   const repeatedCalls = writes
@@ -243,7 +265,7 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
   const ok =
     !results.some((r) => r.status === 'failed') &&
     missingRequired.length === 0 &&
-    failedCalls.length === 0 &&
+    failedCalls.length === (options.allowRecoveredCalls === true ? recoveredCalls.length : 0) &&
     !(options.failOnUnverified === true && anyUnverified) &&
     !(options.failOnUnclaimedEffects === true && unclaimedEffects.length > 0) &&
     !(options.failOnRepeatedCalls === true && repeatedCalls.length > 0);
@@ -252,6 +274,7 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
     ok,
     claims: results,
     failedCalls,
+    recoveredCalls,
     undeterminedCalls,
     unclaimedEffects,
     repeatedCalls,

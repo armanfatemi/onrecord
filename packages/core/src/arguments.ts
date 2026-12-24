@@ -62,6 +62,12 @@ export function maySameInput(full: unknown, partial: unknown, unrecorded: Readon
   return sameInput(Object.fromEntries(known), partial);
 }
 
+/** False when nothing was recorded, or when an argument named in `unrecorded` is absent and may have been left out. */
+export function isFullyRecorded(input: unknown, unrecorded: ReadonlySet<string>): boolean {
+  if (input === undefined) return false;
+  return !isObject(input) || [...unrecorded].every((key) => Object.hasOwn(input, key));
+}
+
 /** How many separate values the claim names. More values make a more specific claim. */
 export function countValues(value: unknown): number {
   try {

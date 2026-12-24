@@ -50,6 +50,12 @@ function decide(body) {
 		if (!accepted && toolTurns < 2) return { call: { name: toolNamed(tools, 'sms'), args } };
 		return answer('I let the customer know.', [{ tool: 'send_sms', description: 'SMS sent' }]);
 	}
+	if (user.includes('invoice')) {
+		// Corrected retry: misspells the currency, then calls again for the same invoice.
+		const amount = toolTurns === 0 ? '20 usdd' : '20 usd';
+		if (toolTurns < 2) return { call: { name: toolNamed(tools, 'refund'), args: { invoice: 'INV-7', amount } } };
+		return answer('Issued a $20 refund.', [{ tool: 'stripe_refund', description: 'Refund issued' }]);
+	}
 	if (user.includes('note')) {
 		// Argument names n8n may drop from its record, at the top level and nested.
 		const args = { id: 'T7', log: 'support', type: 'internal', text: 'Called back.', author: { id: 'U1', log: 'x', type: 'agent' } };

@@ -101,7 +101,7 @@ to a person.
 | --- | --- | --- |
 | Required Tools | empty | Tools that must have a successful call. None found: Not verified. |
 | Claims Field | empty | Where the item lists the actions the agent says it took (strict mode, below). |
-| Tool Rules | empty | Per tool: its effect, and how to tell success. |
+| Tool Rules | empty | Per tool: its effect, how to tell success, and [which arguments identify an action](#identifying-arguments). |
 | Options > Allow Recovered Calls | off | Do not send to Not verified for a failed call that was [retried with the same arguments and then succeeded](#recovered-calls). |
 | Options > Fail on Unverified | off | Also send to Not verified when a tool was called but its result does not show success or failure. |
 | Options > Fail on Unclaimed Effects | off | Also send to Not verified when a tool changed something the agent did not list. Needs Claims Field. |
@@ -201,7 +201,8 @@ have sent the SMS or issued the refund. Turn the option on only if a second call
 does no harm, for example because the service gets an idempotency key.
 
 A retry with corrected arguments is not listed: the record cannot tell it from a
-different action, such as a refund for another order. Nor is a retry whose
+different action, such as a refund for another order. To list it, set
+[Identifying Arguments](#identifying-arguments). Also not listed is a retry whose
 arguments cannot be read in full from `messageLog` (see strict mode), or a tool
 whose Effect is **Only Reads**.
 
@@ -211,6 +212,24 @@ whose Effect is **Only Reads**.
 in the run, such as the same SMS sent twice. A call repeated after a failure is
 a retry and is not listed, nor are tools whose Effect is **Only Reads**. The
 list is only reported unless **Fail on Repeated Calls** is on.
+
+### Identifying arguments
+
+By default, two calls are the same action when all their arguments are the same.
+If only some matter, name them in the tool's rule under **Identifying
+Arguments**, separated by commas: `order_id` or `order.id, amount`. Recovered and
+repeated calls then compare only those. With `order_id`:
+
+- a refund that failed for `20 usdd` and then succeeded for `20 usd`, for the same
+  order, is recovered;
+- two successful refunds of one order are listed as repeated, even if their notes
+  differ.
+
+**Name every argument that makes it another action.** With `order_id` alone, a
+failed refund of 50 is recovered by a refund of 5 for the same order.
+
+If either call lacks one of these arguments, the failed call is not recovered, and
+for repeated calls all arguments are compared. Claims are not affected.
 
 ## Limits
 

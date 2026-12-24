@@ -7,6 +7,7 @@ import {
 	type CheckConfig,
 } from '../nodes/VerifyAgent/adapter';
 import argumentNames from '../../../fixtures/n8n-2.50.9/argument-names.agent-output.json';
+import correctedRefund from '../../../fixtures/n8n-2.50.9/corrected-refund.agent-output.json';
 import ghostSms from '../../../fixtures/n8n-2.50.9/ghost-sms-required-tool.agent-output.json';
 import repeatedSms from '../../../fixtures/n8n-2.50.9/repeated-sms.agent-output.json';
 import retriedSms from '../../../fixtures/n8n-2.50.9/retried-sms.agent-output.json';
@@ -17,6 +18,7 @@ import wrongAmount from '../../../fixtures/n8n-2.50.9/wrong-refund-amount.agent-
 
 const files: Record<string, unknown> = {
 	'argument-names': argumentNames,
+	'corrected-refund': correctedRefund,
 	'ghost-sms-required-tool': ghostSms,
 	'repeated-sms': repeatedSms,
 	'retried-sms': retriedSms,
@@ -102,6 +104,18 @@ describe('agent output captured from n8n 2.50.9 (AI Agent 3.1)', () => {
 		const off = checkItem(item, config());
 		expect(off.verdict).toMatchObject({ ok: false, recoveredCalls: [{ id: 'step-0' }] });
 		expect(checkItem(item, config({ allowRecoveredCalls: true })).verdict.ok).toBe(true);
+	});
+
+	it('corrected retry: recovered only when the rule names the identifying argument', () => {
+		const item = captured('corrected-refund');
+		const recovered = (identity: string) => {
+			const rules = rulesFromRows([{ tool: 'stripe_refund', identity }]);
+			return checkItem(item, config({ rules, allowRecoveredCalls: true })).verdict;
+		};
+		expect(recovered('invoice')).toMatchObject({ ok: true, recoveredCalls: [{ id: 'step-0' }] });
+		for (const identity of ['', 'invoice, amount', 'invoice, order']) {
+			expect(recovered(identity)).toMatchObject({ ok: false, recoveredCalls: [] });
+		}
 	});
 
 	describe('arguments named id, log and type', () => {

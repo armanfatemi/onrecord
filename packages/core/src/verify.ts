@@ -1,4 +1,4 @@
-import { compareInput, countValues, isFullyRecorded, maySameInput, plainInput, sameInput, type Comparison } from './arguments.js';
+import { compareInput, countValues, identityOf, isFullyRecorded, maySameInput, plainInput, sameInput, type Comparison } from './arguments.js';
 import { assign } from './assign.js';
 import { evaluateReceipt } from './evaluate.js';
 import type {
@@ -28,6 +28,8 @@ export type Evaluated = {
   confirmed?: boolean;
   isWrite: boolean;
   input: unknown;
+  /** From the rule's `identity`; see `identityOf`. */
+  identity: ReturnType<typeof identityOf>;
 };
 
 /** The claimed arguments as plain data, or undefined when the claim names none. */
@@ -93,13 +95,15 @@ export function evaluateCalls(input: VerifyInput): Evaluated[] {
   return input.receipts.map((receipt) => {
     const key = normalizeToolName(receipt.tool);
     const rule = rules.get(key);
+    const plain = plainInput(receipt.input);
     return {
       receipt,
       key,
       evaluation: evaluateReceipt(receipt, rule?.success),
       // An unknown effect counts as write unless a rule says read.
       isWrite: rule?.effect !== 'read',
-      input: plainInput(receipt.input),
+      input: plain,
+      identity: identityOf(plain, rule?.identity),
     };
   });
 }
@@ -213,15 +217,19 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
     .map((e) => e.receipt);
 
   const sameCall = (a: Evaluated, b: Evaluated): boolean => {
+    // A call that lacks an identifying argument is compared by its whole input.
+    if (Array.isArray(a.identity) && Array.isArray(b.identity)) return sameInput(a.identity, b.identity);
     const [aFull, bFull] = [complete.has(a.receipt.id), complete.has(b.receipt.id)];
     if (aFull === bFull) return sameInput(a.input, b.input);
     return aFull ? maySameInput(a.input, b.input, unrecorded) : maySameInput(b.input, a.input, unrecorded);
   };
 
-  // Only the same input shows that a later call was the same action: a corrected
-  // argument looks just like another action. A call that a probe found 'absent'
-  // may have done something else than it was asked, which no retry undoes.
-  const isKnown = (e: Evaluated): boolean => isFullyRecorded(e.input, missing(e));
+  // Without an identity, only the same input shows that a later call was the same
+  // action: a corrected argument looks just like another action. A call that a
+  // probe found 'absent' may have done something else than it was asked, which no
+  // retry undoes.
+  const isKnown = (e: Evaluated): boolean =>
+    e.identity === undefined ? isFullyRecorded(e.input, missing(e)) : e.identity !== 'missing';
   const recoveredCalls = failures
     .filter(
       (call) =>
@@ -234,7 +242,7 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
               e.key === call.key &&
               e.evaluation.outcome === 'success' &&
               isKnown(e) &&
-              sameInput(e.input, call.input),
+              sameInput(e.identity ?? e.input, call.identity ?? call.input),
           ),
     )
     .map((e) => e.receipt);

@@ -103,6 +103,9 @@ failed.
 `failedCalls`, `recoveredCalls`, `undeterminedCalls`, `unclaimedEffects` and
 `repeatedCalls`. Any other tool is treated as one that changes something.
 
+`identity` lists the arguments that tell one action from another, for
+[repeated and recovered calls](#the-same-action).
+
 ## Claimed arguments
 
 A claim can carry `input`, the arguments the agent says it used. The call must
@@ -133,7 +136,7 @@ stripe_refund was called with amount: 50, but the claim says amount: 20.
 ## Repeated calls
 
 `repeatedCalls` lists calls with the same tool and input as an earlier call that
-did not fail. A repeat after a failure is a retry and is not listed. This does
+did not fail ([which arguments count](#the-same-action) is up to you). A repeat after a failure is a retry and is not listed. This does
 not fail the verdict unless you ask for it:
 
 ```ts
@@ -191,7 +194,7 @@ key, or check the result yourself.
 
 - A retry with corrected arguments, `"20 usdd"` and then `"20 usd"`, is not
   recovered. The record cannot tell it from a different action, such as a refund
-  for another order.
+  for another order, unless you say [what identifies one](#the-same-action).
 - Receipts must be in the order the calls were made.
 - A call whose input was not recorded, or may lack one of the
   `unrecordedArguments`, is never recovered and recovers nothing.
@@ -200,6 +203,51 @@ key, or check the result yourself.
 - With `confirm`, the retry must be confirmed if its tool has a probe. A call
   whose own probe answered `absent` is never recovered, because its effect may be
   there but differ from what was asked.
+
+## The same action
+
+By default, two calls are the same action when their complete inputs are the
+same. If only some arguments identify an action, list them as `identity` in the
+tool's rule. `repeatedCalls` and `recoveredCalls` then compare only those:
+
+```ts
+import { verify } from '@onrecord/core';
+
+const refund = (id: string, amount: string, note: string, success: boolean) => ({
+  id,
+  tool: 'stripe_refund',
+  input: { order: 'A', amount, note },
+  output: { success },
+});
+const { recoveredCalls, repeatedCalls } = verify({
+  claims: [],
+  receipts: [
+    refund('call-1', '20 usdd', 'damaged', false),
+    refund('call-2', '20 usd', 'damaged', true),
+    refund('call-3', '20 usd', 'arrived broken', true),
+  ],
+  rules: [{ tool: 'stripe_refund', identity: ['order'] }],
+});
+
+console.log(recoveredCalls.map((call) => call.id));
+console.log(repeatedCalls.map((call) => call.id));
+```
+
+```text
+[ 'call-1' ]
+[ 'call-3' ]
+```
+
+- **List every argument that makes it another action.** With `['order']`, a
+  failed refund of 50 is recovered by a refund of 5 for the same order.
+- Entries are paths, like `order.id`. Two calls must agree on all of them.
+- If either call lacks a listed argument, has `null` there, or did not record it,
+  the failed call is not recovered. For repeated calls, the complete inputs are
+  then compared, as without `identity`.
+- Other arguments may differ or be unrecorded, even those in
+  `unrecordedArguments`.
+- A list that is empty or has an empty path is ignored.
+- Claims are matched to calls as before.
 
 ## Adapters
 

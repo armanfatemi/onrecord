@@ -163,6 +163,15 @@ export class VerifyAgent implements INodeType {
 								description:
 									'Value the field must have. Only used with Field Equals Value. Write true, false and numbers without quotes.',
 							},
+							{
+								displayName: 'Identifying Arguments',
+								name: 'identity',
+								type: 'string',
+								default: '',
+								placeholder: 'e.g. order_id, amount',
+								description:
+									'Comma-separated names of the arguments that tell one action from another. Calls that agree on all of them count as the same action for recovered and repeated calls. Leave empty to compare all arguments.',
+							},
 						],
 					},
 				],
@@ -180,7 +189,7 @@ export class VerifyAgent implements INodeType {
 						type: 'boolean',
 						default: false,
 						description:
-							'Whether to accept a failed call when a later call to the same tool with the same arguments succeeded. If the first call only timed out, the action may have been done twice.',
+							'Whether to accept a failed call when a later call to the same tool with the same arguments succeeded. A tool rule can limit which arguments count. If the first call only timed out, the action may have been done twice.',
 					},
 					{
 						displayName: 'Fail on Repeated Calls',
@@ -188,7 +197,7 @@ export class VerifyAgent implements INodeType {
 						type: 'boolean',
 						default: false,
 						description:
-							'Whether to send an item to Not verified when a tool that changes something was called again with the same arguments after a call that did not fail',
+							'Whether to send an item to Not verified when a tool that changes something was called again with the same arguments after a call that did not fail. A tool rule can limit which arguments count.',
 					},
 					{
 						displayName: 'Fail on Unclaimed Effects',

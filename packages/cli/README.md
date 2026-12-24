@@ -56,10 +56,144 @@ Each file holds one run, a JSON array of runs, or JSONL (one run per line). Use
 - A run with empty `claims` and `receipts` is verified, because nothing failed.
   Use `--require` to fail an agent that did nothing.
 
+The rest of this page calls this form `onrecord`. For saved agent messages, see
+[Agent transcripts](#agent-transcripts).
+
+## Agent transcripts
+
+`--format` reads an agent's saved messages directly:
+
+```bash
+onrecord check chat.json --format openai-chat --require stripe_refund
+```
+
+| `--format` | List of | Keys of an object that holds the list |
+| --- | --- | --- |
+| `openai-chat` | messages | `messages` |
+| `openai-responses` | items | `input` and `output`, joined |
+| `anthropic` | messages | `messages` |
+| `ai-sdk` | steps or model messages | `steps`, or else `messages` and `responseMessages`, joined |
+| `langchain` | messages, as `JSON.stringify`, `toDict()` or `model_dump()` write them | `messages` |
+
+One example per format. Each is a complete file:
+
+`openai-chat`
+
+```json
+[
+  { "role": "user", "content": "Refund order 7" },
+  { "role": "assistant", "content": null, "tool_calls": [
+    { "id": "a", "type": "function", "function": { "name": "stripe_refund", "arguments": "{\"order\":7}" } }
+  ] },
+  { "role": "tool", "tool_call_id": "a", "content": "{\"success\":false}" },
+  { "role": "assistant", "content": "Refund issued." }
+]
+```
+
+`openai-responses`
+
+```json
+{
+  "input": "Refund order 7",
+  "output": [
+    { "type": "function_call", "call_id": "a", "name": "stripe_refund", "arguments": "{\"order\":7}" },
+    { "type": "function_call_output", "call_id": "a", "output": "{\"success\":false}" },
+    { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "Refund issued." }] }
+  ]
+}
+```
+
+`anthropic`
+
+```json
+{
+  "messages": [
+    { "role": "user", "content": "Refund order 7" },
+    { "role": "assistant", "content": [{ "type": "tool_use", "id": "a", "name": "stripe_refund", "input": { "order": 7 } }] },
+    { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "a", "content": "{\"success\":false}" }] },
+    { "role": "assistant", "content": [{ "type": "text", "text": "Refund issued." }] }
+  ]
+}
+```
+
+`ai-sdk`, a `generateText` result written with `JSON.stringify`
+
+```json
+{
+  "steps": [
+    { "content": [
+      { "type": "tool-call", "toolCallId": "a", "toolName": "stripe_refund", "input": { "order": 7 } },
+      { "type": "tool-result", "toolCallId": "a", "toolName": "stripe_refund", "output": { "success": false } }
+    ] },
+    { "content": [{ "type": "text", "text": "Refund issued." }] }
+  ]
+}
+```
+
+`langchain`
+
+```json
+{
+  "messages": [
+    { "type": "human", "content": "Refund order 7" },
+    { "type": "ai", "content": "", "tool_calls": [{ "id": "a", "name": "stripe_refund", "args": { "order": 7 } }] },
+    { "type": "tool", "tool_call_id": "a", "content": "{\"success\":false}" },
+    { "type": "ai", "content": "Refund issued." }
+  ]
+}
+```
+
+Save the whole run, oldest message first, with the last tool results and the
+final answer. A request body alone lacks the response to it.
+
+### One transcript or several
+
+- An object is one transcript.
+- An array is one transcript, unless at least one of its elements is itself a
+  list or an object with one of the keys above. Then every element is a
+  transcript.
+- In JSONL, each line is one transcript, not one message.
+
+### Claims in a transcript
+
+Transcripts have no list of claims, so failed calls, rules, `--require` and the
+other options do the checking. If your agent also reports what it did, point
+`--claims` at that list. Its items have the form shown under [Input](#input):
+
+```bash
+onrecord check state.json --format langchain --claims structuredResponse.claims
+onrecord check messages.json --format openai-chat --claims claims
+```
+
+- When the transcript is an object, the path is looked up in that object only.
+- When it is a list, the text of the final assistant message must be JSON, with
+  nothing around it, and the path is looked up there.
+- If there is no list at the path, the exit code is 2. An empty list is valid.
+
+### What is refused
+
+A transcript without tool calls is valid: it is what an agent that only says it
+acted looks like. It passes unless you use `--require` or `--claims`. So that a
+wrong `--format` does not look the same, the exit code is 2 when:
+
+- any item is not a message, step or item of the format, or has tool calls in a
+  form the format does not read;
+- an object has more tool calls under another key, such as `choices` next to
+  `messages`;
+- there are tool results but no tool calls, or the transcript is empty.
+
+A conversation of plain text looks the same in several formats, and none of them
+finds a tool call in it, so it gives the same result with each.
+
+What is read from each format, and what is not, such as tools the provider runs
+itself, is in [`docs/adapters.md`](../../docs/adapters.md).
+
 ## Options
 
 | Option | Effect |
 | --- | --- |
+| `--format <name>` | What the files hold: `onrecord` (default) or a [transcript format](#agent-transcripts) |
+| `--claims <path>` | Where a transcript holds the agent's [claims](#claims-in-a-transcript) |
 | `--config <file>` | Shared `rules`, `requiredTools` and `options`, see below |
 | `--require <tool>` | The tool must have a successful call in every run. Repeatable |
 | `--fail-on-unverified` | Fail when it is unknown whether a call succeeded |
@@ -102,8 +236,9 @@ Tool names match as in core: ignoring case, spaces, `_` and `-`.
 | 2 | Bad usage, or input that could not be read or is not valid |
 
 If any file is unusable, no run is reported: stdout is empty, stderr names each
-unusable file, and the exit code is 2. A file with no runs and a run without a
-`receipts` list count as unusable, never as a pass.
+unusable file, and the exit code is 2. A file with no runs, a run without a
+`receipts` list and a transcript its format does not recognise count as unusable,
+never as a pass.
 
 ## JSON output
 

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { VerifyInput } from '@onrecord/core';
-import { parseJson, type Format } from './formats.js';
+import type { Format } from './formats.js';
+import { parseJson } from './json.js';
 import { InputError, toRun, toSettings, type Settings } from './validate.js';
 
 /** `file` is the path as given, or "-" for stdin. `run` counts from 1 within the file. */
@@ -31,12 +32,16 @@ async function labelled<T>(label: string, read: () => T | Promise<T>): Promise<T
 }
 
 /** All runs in a file. No runs at all is an error, whatever the format. */
-export const readRuns = (file: string, format: Format): Promise<RecordedRun[]> =>
+export const readRuns = (file: string, format: Format, claimsPath?: string): Promise<RecordedRun[]> =>
   labelled(displayName(file), async () => {
-    const items = format(await readText(file));
+    const items = format.split(await readText(file));
     if (items.length === 0) throw new InputError('no runs found');
     return Promise.all(
-      items.map(async (item, i) => ({ file, run: i + 1, input: await labelled(`run ${i + 1}`, () => toRun(item)) })),
+      items.map(async (item, i) => ({
+        file,
+        run: i + 1,
+        input: await labelled(`run ${i + 1}`, () => toRun(format.read(item, claimsPath))),
+      })),
     );
   });
 

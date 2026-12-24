@@ -19,6 +19,7 @@ const ids = (receipts: Receipt[]): string[] => receipts.map((r) => r.id);
 const comparable = (v: Verdict) => ({
   ...v,
   failedCalls: ids(v.failedCalls),
+  recoveredCalls: ids(v.recoveredCalls),
   undeterminedCalls: ids(v.undeterminedCalls),
   unclaimedEffects: ids(v.unclaimedEffects),
   repeatedCalls: ids(v.repeatedCalls),

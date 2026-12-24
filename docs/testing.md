@@ -64,7 +64,6 @@ Not tested:
   reading n8n's source.
 - Tools that throw, and human-review denials (`errored`, `hitlDenied`): handled
   from source reading and unit-tested with hand-written steps only.
-- The CI workflow has never run.
 
 ### A bug the real run found
 

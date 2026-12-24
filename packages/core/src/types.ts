@@ -26,12 +26,13 @@ export type Claim = {
 
 export type ToolEffect = 'read' | 'write' | 'unknown';
 
+/** A path that names no field, like "." or "", leaves the outcome undetermined. */
 export type SuccessRule =
   | { kind: 'pathEquals'; path: string; value: unknown }
   | { kind: 'pathExists'; path: string }
   | { kind: 'pathAbsent'; path: string };
 
-/** Per-tool configuration. */
+/** Per-tool configuration. Rules for the same tool are merged; a later field wins. */
 export type ToolRule = {
   tool: string;
   /** Default 'unknown', which is treated as 'write'. */
@@ -120,7 +121,8 @@ export type Verdict = {
   /**
    * The `failedCalls` that a later successful call to the same tool with the
    * same input made good. Calls whose record may lack an argument are not
-   * included, nor are calls whose probe answered 'absent'. With a rule's
+   * included, nor are calls with a number too large to be exact among the
+   * arguments compared, nor calls whose probe answered 'absent'. With a rule's
    * `identity`, only the arguments it lists are compared, and both calls must
    * have them all.
    */
@@ -131,7 +133,8 @@ export type Verdict = {
   unclaimedEffects: Receipt[];
   /**
    * Calls to write tools with the same input as an earlier call that did not
-   * fail. Calls without a recorded input are not included. With a rule's
+   * fail. Calls without a recorded input are not included. Numbers too large to be
+   * exact count as the same when they look equal. With a rule's
    * `identity`, calls that agree on the arguments it lists are included too.
    */
   repeatedCalls: Receipt[];

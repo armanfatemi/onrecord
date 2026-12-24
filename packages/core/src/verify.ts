@@ -1,5 +1,6 @@
-import { compareInput, countValues, identityOf, isFullyRecorded, maySameInput, plainInput, sameInput, type Comparison } from './arguments.js';
-import { assign } from './assign.js';
+import { compareInput, countValues, identityOf, isFullyRecorded, maySameInput, plainInput, sameInput, surelySameInput, withoutArguments, type Comparison } from './arguments.js';
+import { assign, type Row } from './assign.js';
+import { add, asText, fingerprint, groupInputs, type InputGroup } from './candidates.js';
 import { evaluateReceipt } from './evaluate.js';
 import type {
   Claim,
@@ -43,9 +44,8 @@ function claimedInput(claim: Claim): unknown {
 /** Ranks from here up fail the claim. */
 const FAILING = 4;
 
-/** How well a call supports a claim, 0 being best. Undefined when its arguments differ. */
-function rank({ evaluation: { outcome } }: Evaluated, { result }: Comparison): number | undefined {
-  if (result === 'mismatch') return undefined;
+/** How well a call supports a claim, 0 being best. Its arguments must not differ. */
+function rank({ evaluation: { outcome } }: Evaluated, { result }: Comparison): number {
   if (outcome === 'failure') return FAILING;
   return (result === 'unknown' ? 2 : 0) + (outcome === 'undetermined' ? 1 : 0);
 }
@@ -54,7 +54,7 @@ function resultFor(claim: Claim, entry: Evaluated, comparison: Comparison = { re
   const { outcome, reason } = entry.evaluation;
   const called = { claim, evidence: 'called', receiptId: entry.receipt.id } as const;
   if (comparison.result === 'mismatch') {
-    return { ...called, status: 'failed', reason: `${entry.receipt.tool} was called ${comparison.difference}.` };
+    return { ...called, status: 'failed', reason: `${entry.receipt.tool} was called ${comparison.difference()}.` };
   }
   if (comparison.result === 'unknown' && outcome !== 'failure') {
     return {
@@ -87,10 +87,20 @@ function noCallLeft(claim: Claim, calls: number, which = ''): ClaimResult {
   return noEvidence(claim, `${made} to ${claim.tool}${which} ${calls === 1 ? 'was' : 'were'} made in this run, and ${taken}.`);
 }
 
+/** One rule per tool name. Rules for the same tool are merged field by field; a later field wins. */
+function rulesByTool(rules: ToolRule[]): Map<string, ToolRule> {
+  const merged = new Map<string, ToolRule>();
+  for (const rule of rules) {
+    const key = normalizeToolName(rule.tool);
+    const given = Object.entries(rule).filter(([, value]) => value !== undefined && value !== null);
+    merged.set(key, { ...merged.get(key), ...(Object.fromEntries(given) as ToolRule) });
+  }
+  return merged;
+}
+
 /** The outcome of each call, in order, going by the tool's own answer. */
 export function evaluateCalls(input: VerifyInput): Evaluated[] {
-  const rules = new Map<string, ToolRule>();
-  for (const rule of input.rules ?? []) rules.set(normalizeToolName(rule.tool), rule);
+  const rules = rulesByTool(input.rules ?? []);
 
   return input.receipts.map((receipt) => {
     const key = normalizeToolName(receipt.tool);
@@ -116,6 +126,10 @@ export function verify(input: VerifyInput): Verdict {
 /** The verdict for calls whose outcomes are settled. Shared by `verify` and `confirm`. */
 export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
   const { claims, requiredTools = [], options = {} } = input;
+
+  const byTool = new Map<string, Evaluated[]>();
+  for (const entry of evaluated) add(byTool, entry.key, entry);
+  const callsTo = (tool: string): Evaluated[] => byTool.get(normalizeToolName(tool)) ?? [];
 
   const byId = new Map<string, Evaluated>();
   for (const entry of evaluated) if (!byId.has(entry.receipt.id)) byId.set(entry.receipt.id, entry);
@@ -160,46 +174,93 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
   });
 
   // Then claims with arguments, matched together so that their order does not matter.
-  const withInput = bySpecificity.filter(({ claim, i }) => claim.receiptId === undefined && wanted[i] !== undefined);
-  const open = evaluated.filter((entry) => !used.has(entry));
-  const assigned = assign(
-    withInput.map(({ claim, i }) => {
-      const key = normalizeToolName(claim.tool);
-      return open.map((entry) => (entry.key === key ? rank(entry, compare(i, entry)) : undefined));
-    }),
-    FAILING,
-  );
-  withInput.forEach(({ claim, i }, n) => {
-    const entry = open[assigned[n] ?? -1];
-    if (!entry) return;
-    used.add(entry);
-    results[i] = resultFor(claim, entry, compare(i, entry));
-  });
-  withInput.forEach(({ claim, i }) => {
-    if (results[i]) return;
-    const key = normalizeToolName(claim.tool);
-    const calls = evaluated.filter((entry) => entry.key === key);
-    const compared = calls.map((entry) => ({ entry, comparison: compare(i, entry) }));
-    const matching = compared.filter(({ comparison }) => comparison.result !== 'mismatch');
-    if (calls.length === 0 || matching.length > 0) {
-      results[i] = noCallLeft(claim, matching.length, ' with the claimed arguments');
-      return;
-    }
-    // Report the closest call, preferring one that supports no other claim.
-    const distance = ({ entry, comparison }: (typeof compared)[number]): number =>
-      (comparison.result === 'mismatch' ? comparison.count : 0) + (used.has(entry) ? 0.5 : 0);
-    const closest = compared.reduce((best, next) => (distance(next) < distance(best) ? next : best));
-    results[i] = resultFor(claim, closest.entry, closest.comparison);
-  });
+  const withInput = new Map<string, number[]>();
+  for (const { claim, i } of bySpecificity) {
+    if (claim.receiptId === undefined && wanted[i] !== undefined) add(withInput, normalizeToolName(claim.tool), i);
+  }
+  for (const indexes of withInput.values()) matchWithInput(indexes);
 
+  /** Settles claims with arguments that are all for the same tool. */
+  function matchWithInput(indexes: number[]): void {
+    const calls = callsTo((claims[indexes[0] as number] as Claim).tool);
+    const candidates = groupInputs(calls.map((entry) => ({ input: entry.input, missing: missing(entry) })));
+    const isOpen = calls.map((entry) => !used.has(entry));
+
+    const rows = new Map<string, Row>();
+    /** The calls that can support a claim, as a row for `assign`, and how many there are. */
+    const matchesOf = (i: number): { row: Row; count: number } => {
+      const matching: Array<{ group: InputGroup; comparison: Comparison }> = [];
+      let count = 0;
+      let key = '';
+      for (const group of candidates(wanted[i])) {
+        const comparison = compareInput(wanted[i], group.input, group.missing);
+        if (comparison.result === 'mismatch') continue;
+        matching.push({ group, comparison });
+        count += group.calls.length;
+        key += `${group.id}${comparison.result} `;
+      }
+      let row = rows.get(key);
+      if (!row) {
+        row = Array.from({ length: FAILING + 1 }, () => []);
+        for (const { group, comparison } of matching) {
+          for (const call of group.calls) if (isOpen[call]) row[rank(calls[call] as Evaluated, comparison)]?.push(call);
+        }
+        for (const options of row) options.sort((a, b) => a - b);
+        rows.set(key, row);
+      }
+      return { row, count };
+    };
+    const matches = indexes.map(once(matchesOf));
+    const assigned = assign(matches.map(({ row }) => row), calls.length, FAILING);
+    for (const call of assigned) if (call !== undefined) used.add(calls[call] as Evaluated);
+
+    // The closest call has the fewest differences, and at best supports no other claim.
+    const taken = (entry: Evaluated): number => (used.has(entry) ? 0.5 : 0);
+    const least = 1 + Math.min(...new Set(calls.map(taken)));
+    const closestTo = once((i: number) => {
+      let closest: { entry: Evaluated; comparison: Comparison; distance: number } | undefined;
+      for (const entry of calls) {
+        const comparison = compare(i, entry);
+        const distance = (comparison.result === 'mismatch' ? comparison.count : 0) + taken(entry);
+        if (!closest || distance < closest.distance) closest = { entry, comparison, distance };
+        if (closest.distance === least) break;
+      }
+      return closest;
+    });
+
+    indexes.forEach((i, n) => {
+      const claim = claims[i] as Claim;
+      const entry = calls[assigned[n] ?? -1];
+      const count = matches[n]?.count ?? 0;
+      const closest = entry || count > 0 ? undefined : closestTo(i);
+      if (entry) results[i] = resultFor(claim, entry, compare(i, entry));
+      else if (closest) results[i] = resultFor(claim, closest.entry, closest.comparison);
+      else results[i] = noCallLeft(claim, count, ' with the claimed arguments');
+    });
+  }
+
+  /** Runs `task` once for all claims with the same arguments. */
+  function once<T>(task: (i: number) => T): (i: number) => T {
+    const known = new Map<string, T>();
+    return (i) => {
+      const key = asText(wanted[i]) ?? `claim ${i}`;
+      if (!known.has(key)) known.set(key, task(i));
+      return known.get(key) as T;
+    };
+  }
+
+  // Last the claims without arguments. Per tool, the calls left for them, the best one at the end.
+  const left = new Map<string, Evaluated[]>();
   claims.forEach((claim, i) => {
     if (claim.receiptId !== undefined || wanted[i] !== undefined) return;
     const key = normalizeToolName(claim.tool);
-    const calls = evaluated.filter((entry) => entry.key === key);
-    const free = calls.filter((entry) => !used.has(entry));
-    const match = PREFERENCE.map((outcome) => free.find((e) => e.evaluation.outcome === outcome)).find(
-      (entry) => entry !== undefined,
-    );
+    const calls = callsTo(claim.tool);
+    let free = left.get(key);
+    if (!free) {
+      free = PREFERENCE.flatMap((outcome) => calls.filter((e) => !used.has(e) && e.evaluation.outcome === outcome)).reverse();
+      left.set(key, free);
+    }
+    const match = free.pop();
     if (match) {
       used.add(match);
       results[i] = resultFor(claim, match);
@@ -216,6 +277,8 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
     .filter((e) => e.evaluation.outcome === 'success' && !used.has(e))
     .map((e) => e.receipt);
 
+  // Numbers that may have been rounded count as equal here, so that a possible
+  // double action is reported. A recovered call must be shown to be the same.
   const sameCall = (a: Evaluated, b: Evaluated): boolean => {
     // A call that lacks an identifying argument is compared by its whole input.
     if (Array.isArray(a.identity) && Array.isArray(b.identity)) return sameInput(a.identity, b.identity);
@@ -230,39 +293,42 @@ export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
   // retry undoes.
   const isKnown = (e: Evaluated): boolean =>
     e.identity === undefined ? isFullyRecorded(e.input, missing(e)) : e.identity !== 'missing';
-  const recoveredCalls = failures
-    .filter(
-      (call) =>
-        call.confirmed === undefined &&
-        isKnown(call) &&
-        writes
-          .slice(writes.indexOf(call) + 1)
-          .some(
-            (e) =>
-              e.key === call.key &&
-              e.evaluation.outcome === 'success' &&
-              isKnown(e) &&
-              sameInput(e.identity ?? e.input, call.identity ?? call.input),
-          ),
-    )
-    .map((e) => e.receipt);
+  const recovered = new Set<Evaluated>();
+  const laterSuccesses = new Map<string, Evaluated[]>();
+  for (const call of [...writes].reverse()) {
+    if (call.evaluation.outcome === 'undetermined' || !isKnown(call)) continue;
+    const action = call.identity ?? call.input;
+    const key = `${call.key} ${fingerprint(action)}`;
+    if (call.evaluation.outcome === 'success') add(laterSuccesses, key, call);
+    else if (call.confirmed === undefined) {
+      const retries = laterSuccesses.get(key) ?? [];
+      if (retries.some((e) => surelySameInput(e.identity ?? e.input, action))) recovered.add(call);
+    }
+  }
+  const recoveredCalls = failures.filter((e) => recovered.has(e)).map((e) => e.receipt);
 
-  // A repeat after a failure is a retry, not a duplicate.
-  const repeatedCalls = writes
-    .filter(
-      (call, i) =>
-        call.input !== undefined &&
-        writes
-          .slice(0, i)
-          .some((e) => e.key === call.key && e.evaluation.outcome !== 'failure' && sameCall(e, call)),
-    )
-    .map((e) => e.receipt);
+  // A repeat after a failure is a retry, not a duplicate. Earlier calls are kept
+  // under each text that a call `sameCall` accepts would share with them.
+  const earlier = new Map<string, Evaluated[]>();
+  const repeatedCalls: Receipt[] = [];
+  for (const call of writes) {
+    if (call.input === undefined) continue;
+    const isComplete = complete.has(call.receipt.id);
+    const whole = `${call.key} whole ${fingerprint(call.input)} ${isComplete}`;
+    const known = `${call.key} known ${fingerprint(withoutArguments(call.input, unrecorded))}`;
+    const identity = Array.isArray(call.identity) ? [`${call.key} identity ${fingerprint(call.identity)}`] : [];
+    const isRepeat = [whole, `${known} ${!isComplete}`, ...identity].some((key) =>
+      earlier.get(key)?.some((e) => sameCall(e, call)),
+    );
+    if (isRepeat) repeatedCalls.push(call.receipt);
+    if (call.evaluation.outcome === 'failure') continue;
+    for (const key of [whole, `${known} ${isComplete}`, ...identity]) add(earlier, key, call);
+  }
 
   const missingRequired: string[] = [];
   const unverifiedRequired: string[] = [];
   for (const tool of requiredTools) {
-    const key = normalizeToolName(tool);
-    const outcomes = evaluated.filter((e) => e.key === key).map((e) => e.evaluation.outcome);
+    const outcomes = callsTo(tool).map((e) => e.evaluation.outcome);
     if (outcomes.includes('success')) continue;
     (outcomes.includes('undetermined') ? unverifiedRequired : missingRequired).push(tool);
   }

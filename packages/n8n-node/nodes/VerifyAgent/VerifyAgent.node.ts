@@ -7,7 +7,7 @@ import type {
 } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
-import { checkItem, rulesFromRows } from './adapter';
+import { checkItem, rulesFromRows, rulesProblem } from './adapter';
 import type { RuleRow } from './adapter';
 
 // Not offered as an AI tool: it checks an agent's output, an agent has no use for calling it.
@@ -152,7 +152,7 @@ export class VerifyAgent implements INodeType {
 								default: '',
 								placeholder: 'e.g. data.status',
 								description:
-									'Field of the tool result to check, in dot notation. Not used when Success Check is Automatic.',
+									'Field of the tool result to check, in dot notation. Required unless Success Check is Automatic.',
 							},
 							{
 								displayName: 'Value',
@@ -256,6 +256,14 @@ export class VerifyAgent implements INodeType {
 			const rows = this.getNodeParameter('toolRules.rule', itemIndex, []) as RuleRow[];
 			const requiredTools = this.getNodeParameter('requiredTools', itemIndex, []) as string[];
 			const stepsField = String(options.stepsField ?? '').trim() || 'intermediateSteps';
+			const problem = rulesProblem(rows);
+
+			if (problem !== undefined && !this.continueOnFail()) {
+				throw new NodeOperationError(this.getNode(), `Tool Rules are incomplete: ${problem}`, {
+					itemIndex,
+					description: 'Fill in Field, for example data.status, or set Success Check to Automatic.',
+				});
+			}
 
 			const result = checkItem(item.json, {
 				stepsField,
@@ -264,6 +272,7 @@ export class VerifyAgent implements INodeType {
 					.map((tool) => String(tool).trim())
 					.filter((tool) => tool !== ''),
 				rules: rulesFromRows(rows),
+				rulesProblem: problem,
 				failOnUnverified: options.failOnUnverified === true,
 				failOnUnclaimedEffects: options.failOnUnclaimedEffects === true,
 				failOnRepeatedCalls: options.failOnRepeatedCalls === true,

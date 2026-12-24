@@ -5,6 +5,7 @@ import {
 	fullInputs,
 	receiptsFromSteps,
 	rulesFromRows,
+	rulesProblem,
 	type CheckConfig,
 } from '../nodes/VerifyAgent/adapter';
 
@@ -326,6 +327,29 @@ describe('rulesFromRows', () => {
 	});
 });
 
+describe('rulesProblem', () => {
+	it('names the tool of a check that needs a field and has none', () => {
+		for (const successCheck of ['pathEquals', 'pathExists', 'pathAbsent']) {
+			for (const path of ['', ' ', '.', undefined]) {
+				const rows = [{ tool: 'lookup' }, { tool: 'send_sms', successCheck, path }];
+				expect(rulesProblem(rows)).toBe(
+					'the rule for "send_sms" has a Success Check but no Field',
+				);
+			}
+			expect(rulesProblem([{ tool: 'send_sms', successCheck, path: 'sid' }])).toBeUndefined();
+		}
+		expect(rulesProblem([{ tool: 'a', successCheck: 'auto', path: '' }, { tool: 'b' }])).toBe(
+			undefined,
+		);
+	});
+	it('makes the item not verified', () => {
+		const item = { intermediateSteps: [step('send_sms', [{ success: true }])] };
+		const result = checkItem(item, config({ rulesProblem: 'reason' }));
+		expect(result.verdict.ok).toBe(false);
+		expect(result.summary).toBe('Not verified: Tool Rules are incomplete: reason.');
+	});
+});
+
 describe('checkItem, default mode', () => {
 	it('happy path (fixture 1)', () => {
 		const result = checkItem(
@@ -393,6 +417,41 @@ describe('checkItem, default mode', () => {
 		expect(checkItem(item, config()).verdict.ok).toBe(true);
 		const rules = rulesFromRows([{ tool: 'Twilio', successCheck: 'pathExists', path: 'sid' }]);
 		expect(checkItem(item, config({ rules })).verdict.ok).toBe(false);
+	});
+
+	it('merges two rule rows for the same tool', () => {
+		const item = { intermediateSteps: [step('twilio', [{ code: 21211 }])] };
+		const rules = rulesFromRows([
+			{ tool: 'Twilio', effect: 'unknown', successCheck: 'pathExists', path: 'sid' },
+			{ tool: 'twilio', effect: 'unknown', successCheck: 'auto', path: '', identity: 'to' },
+		]);
+		expect(checkItem(item, config({ rules })).verdict.failedCalls).toHaveLength(1);
+	});
+
+	it('does not take an error it cannot see for a success', () => {
+		const rules = rulesFromRows([
+			{ tool: 'send_sms', successCheck: 'pathAbsent', path: 'error_code' },
+		]);
+		const part = { type: 'text', text: '{"error_code":5}' };
+		for (const output of [
+			[{ error_code: 30003 }, { id: 1 }],
+			[],
+			[{ content: [part], isError: true }],
+			[{ response: [part] }],
+			[{ response: [part, part] }],
+			[{ response: [part], structuredContent: { error_code: 5 } }],
+		]) {
+			const item = { intermediateSteps: [step('send_sms', output)] };
+			expect(checkItem(item, config({ rules })).verdict.undeterminedCalls).toHaveLength(1);
+		}
+		const seen = { intermediateSteps: [step('send_sms', [{ error_code: 30003 }])] };
+		expect(checkItem(seen, config({ rules })).verdict.failedCalls).toHaveLength(1);
+	});
+
+	it('fails an MCP result with isError', () => {
+		const output = [{ content: [{ type: 'text', text: 'No such order' }], isError: true }];
+		const item = { intermediateSteps: [step('refund', output)] };
+		expect(checkItem(item, config()).verdict.ok).toBe(false);
 	});
 });
 

@@ -125,7 +125,9 @@ literals, and `pairedItem` on output items.
   `'[{"response": <content array>, "structuredContent"?: ...}]'`; MCP errors
   throw on tool version ≥ 1.3.
 - **Effect on design:** MCP results carry no `success`/`ok` at the top level, so
-  they will evaluate as undetermined unless the user adds a success rule.
+  they will evaluate as undetermined unless the user adds a success rule. The
+  adapter turns `response` with MCP content into MCP's own `content`, so that core
+  knows the shape: a rule for an absent field then stays undetermined.
   Required-tool names for MCP need the prefixed form; document it.
 
 ## 6. (M3) Chat Model input on a community node — possible, verification unknown

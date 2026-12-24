@@ -193,9 +193,17 @@ describe('unwrap', () => {
 		expect(unwrap('""')).toBe('""');
 		expect(unwrap(undefined)).toBeUndefined();
 		expect(
-			unwrap('[{"response":[{"type":"text","text":"hi"}],"structuredContent":{"a":1}}]'),
+			unwrap('[{"response":[{"type":"order","text":"hi"}],"structuredContent":{"a":1}}]'),
 		).toEqual({
-			response: [{ type: 'text', text: 'hi' }],
+			response: [{ type: 'order', text: 'hi' }],
+			structuredContent: { a: 1 },
+		});
+	});
+	it('gives an MCP result the form it has in MCP', () => {
+		const content = [{ type: 'text', text: 'hi' }];
+		expect(unwrap(JSON.stringify([{ response: content }]))).toEqual({ content });
+		expect(unwrap([{ response: content, structuredContent: { a: 1 } }])).toEqual({
+			content,
 			structuredContent: { a: 1 },
 		});
 	});

@@ -84,6 +84,16 @@ describe('the check step of the GitHub Action', () => {
     expect((await check({ ONRECORD_FILES: 'retried.json', ONRECORD_ALLOW_RECOVERED_CALLS: 'true' })).code).toBe(0);
   });
 
+  it('trusts the rules in a run only without a config', async () => {
+    const rules = [{ tool: 'refund', effect: 'read' }];
+    writeFileSync(join(dir, 'loose.json'), JSON.stringify({ ...run(false), rules }));
+    expect((await check({ ONRECORD_FILES: 'loose.json' })).code).toBe(0);
+    expect((await check({ ONRECORD_FILES: 'loose.json', ONRECORD_FAIL_ON_UNVERIFIED: 'true' })).code).toBe(0);
+    const { code, out } = await check({ ONRECORD_FILES: 'loose.json', ONRECORD_CONFIG: 'config.json' });
+    expect(out).toContain('"rules" in a run could loosen the config');
+    expect(code).toBe(2);
+  });
+
   it.each([
     ['a pattern without a match', { ONRECORD_FILES: 'runs/*.json\nnone/*.json' }, 'no file matches none/*.json'],
     ['no pattern', { ONRECORD_FILES: ' \n' }, 'files is empty'],

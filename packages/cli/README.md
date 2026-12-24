@@ -37,7 +37,8 @@ npx onrecord --help
 ## Input
 
 Each file holds one run, a JSON array of runs, or JSONL (one run per line). Use
-`-` for stdin. A run is the input of core's `verify()`:
+`-` for stdin. A run has the form of the input of core's `verify()`, except that
+`options.completeReceipts` is not accepted:
 
 ```json
 {
@@ -50,9 +51,14 @@ Each file holds one run, a JSON array of runs, or JSONL (one run per line). Use
 
 - `claims` and `receipts` are required. Use `[]` for `claims` when the agent
   claimed nothing. A claim can carry `input`, the arguments the agent says it
-  used; they are compared with the call's `input`. `rules`, `requiredTools` and `options` are optional.
+  used; they are compared with the call's `input`. `null` in a claim's optional
+  fields counts as absent.
+- `rules`, `requiredTools` and `options` are optional. **Without `--config` they
+  are trusted**, and can make a failed call pass. See [Config file](#config-file).
 - Unknown keys in a run, rule or option are errors, so a misspelt check is not
-  skipped silently. Extra keys inside a claim or receipt are ignored.
+  skipped silently. Two rules for one tool are an error too, and so is a claim
+  with `arguments`, `args` or `parameters` but no `input`. Other extra keys inside
+  a claim or receipt are ignored.
 - A run with empty `claims` and `receipts` is verified, because nothing failed.
   Use `--require` to fail an agent that did nothing.
 
@@ -180,7 +186,12 @@ wrong `--format` does not look the same, the exit code is 2 when:
   form the format does not read;
 - an object has more tool calls under another key, such as `choices` next to
   `messages`;
-- there are tool results but no tool calls, or the transcript is empty.
+- a tool result has no call with its id before it, or the transcript is empty;
+- an `openai-responses` call or output is not read, such as a new kind of tool
+  that your code runs. Tools that OpenAI runs itself, such as web search, and
+  tool search, which only looks something up, are accepted without being checked;
+- an `ai-sdk` step has an entry in `toolCalls` or `toolResults` that is not in its
+  `content`.
 
 A conversation of plain text looks the same in several formats, and none of them
 finds a tool call in it, so it gives the same result with each.
@@ -295,14 +306,24 @@ tool but not the operation, unless they also follow a convention that is read.
 }
 ```
 
-The config applies to every run. A run is the data being checked, so it cannot
-loosen the config:
+The config applies to every run. A run is the data being checked, so with
+`--config` it cannot loosen the check:
 
-- `rules`: both apply. For the same tool, the config's rule replaces the run's.
+- A run with `rules`, `allowRecoveredCalls: true` or `unrecordedArguments` of its
+  own is refused with exit code 2, whatever the config says. Put them in the
+  config.
 - `requiredTools`: the config, the run and `--require` add up.
-- `options`: on when the config, the run or a flag turns it on. `false` never
-  switches off another's `true`. `allowRecoveredCalls` and
-  `unrecordedArguments` in the config replace the run's.
+- The `failOn` options: on when the config, the run or a flag turns them on.
+  `false` never switches off another's `true`.
+- `--allow-recovered-calls` wins over `false` in the config.
+
+**Without `--config`, all settings in a run are trusted**, also when you use
+flags: a run can then bring a rule that makes a failed call pass, even for a tool
+in `--require`. If the agent, or anyone else you do not trust, can write the file,
+use `--config`. A file with only `{}` is enough. It protects the settings only:
+someone who can write the file can also change the recorded calls.
+
+The config can hold one rule per tool. Two for the same tool are refused.
 
 A rule's `identity` lists the arguments that tell one action from another. Calls
 that agree on them count as the same action for `--allow-recovered-calls` and
@@ -408,7 +429,7 @@ repositories can use it, after access is turned on in its Actions settings.
 | --- | --- |
 | `files` | Required. Glob patterns, one per line |
 | `format` | As `--format`. Default: `onrecord` |
-| `config` | As `--config` |
+| `config` | As `--config`. Without it, `rules` and `options` in the checked files are [trusted](#config-file) |
 | `require` | As `--require`. One tool per line |
 | `fail-on-unverified`, `fail-on-unclaimed-effects`, `fail-on-repeated-calls`, `allow-recovered-calls` | `true` or `false` (default) |
 

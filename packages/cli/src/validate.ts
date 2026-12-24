@@ -71,7 +71,13 @@ function checkSettings(value: Fields): asserts value is Settings {
   const { rules, requiredTools, options } = value;
   if (rules !== undefined) {
     list(rules, 'rules');
-    rules.forEach((rule, i) => checkRule(rule, `rules[${i}]`));
+    const tools = new Set<string>();
+    rules.forEach((rule, i) => {
+      checkRule(rule, `rules[${i}]`);
+      const tool = normalizeToolName(rule.tool);
+      check(!tools.has(tool), `rules[${i}] is a second rule for "${rule.tool}": put everything about a tool in one rule`);
+      tools.add(tool);
+    });
   }
   if (requiredTools !== undefined) {
     list(requiredTools, 'requiredTools');
@@ -91,11 +97,44 @@ function checkSettings(value: Fields): asserts value is Settings {
   }
 }
 
+/**
+ * Refuses settings in a run that could loosen the config. The run is the data
+ * being checked, and it may come from the agent.
+ */
+export function refuseLoosening({ rules = [], options = {} }: Settings): void {
+  const refuse = (loose: boolean, name: string): void =>
+    check(!loose, `"${name}" in a run could loosen the config: it belongs in the --config file, so move it there or remove it`);
+  refuse(rules.length > 0, 'rules');
+  refuse(options.allowRecoveredCalls === true, 'options.allowRecoveredCalls');
+  refuse((options.unrecordedArguments ?? []).length > 0, 'options.unrecordedArguments');
+}
+
 export function toSettings(value: unknown): Settings {
   object(value, '');
   knownKeys(value, SETTINGS, '');
   checkSettings(value);
   return value;
+}
+
+/** Names agents use for `input`. A claim is not checked against them. */
+const INPUT_ALIASES = ['arguments', 'args', 'parameters'];
+
+/** Schemas for structured output often force an optional field to be there, as null. */
+const withoutNulls = (claim: Fields): Fields => Object.fromEntries(Object.entries(claim).filter(([, value]) => value !== null));
+
+function toClaim(value: unknown, where: string): Fields {
+  object(value, where);
+  const claim = withoutNulls(value);
+  toolName(claim['tool'], `${where}.tool`);
+  optionalText(claim['description'], `${where}.description`);
+  optionalText(claim['receiptId'], `${where}.receiptId`);
+  if (claim['input'] !== undefined) {
+    object(claim['input'], `${where}.input`);
+  } else {
+    const alias = INPUT_ALIASES.find((key) => key in claim);
+    check(alias === undefined, `${where} has "${alias}", which is not checked: put the claimed arguments in "input"`);
+  }
+  return claim;
 }
 
 export function toRun(value: unknown): VerifyInput {
@@ -105,14 +144,7 @@ export function toRun(value: unknown): VerifyInput {
   check(Array.isArray(claims), 'no "claims" list (use [] when the agent claimed nothing)');
   knownKeys(value, ['claims', 'receipts', ...SETTINGS], '');
   // Other keys inside claims and receipts are allowed: records often carry extra data.
-  claims.forEach((claim: unknown, i) => {
-    const where = `claims[${i}]`;
-    object(claim, where);
-    toolName(claim['tool'], `${where}.tool`);
-    optionalText(claim['description'], `${where}.description`);
-    optionalText(claim['receiptId'], `${where}.receiptId`);
-    if (claim['input'] !== undefined) object(claim['input'], `${where}.input`);
-  });
+  const checkedClaims = claims.map((claim: unknown, i) => toClaim(claim, `claims[${i}]`));
   receipts.forEach((receipt: unknown, i) => {
     const where = `receipts[${i}]`;
     object(receipt, where);
@@ -122,5 +154,5 @@ export function toRun(value: unknown): VerifyInput {
     if (receipt['error'] !== null) optionalText(receipt['error'], `${where}.error`);
   });
   checkSettings(value);
-  return value as unknown as VerifyInput;
+  return { ...value, claims: checkedClaims } as unknown as VerifyInput;
 }

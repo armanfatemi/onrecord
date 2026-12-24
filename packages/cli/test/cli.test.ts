@@ -85,6 +85,32 @@ describe('reasons', () => {
     expect(out).toContain('- Call step-0: stripe_refund responded with success: false.');
   });
 
+  it('lists every failure when calls share an id', async () => {
+    const sms = (success: boolean, to: string) => ({ ...receipt('send_sms', { success }, 'same'), input: { to } });
+    // The first failure was made good, the second was not.
+    const mixed = file({ claims: [], receipts: [sms(false, 'a'), sms(true, 'a'), sms(false, 'b')] });
+    const recovered = await run(['check', mixed, '--allow-recovered-calls']);
+    expect(recovered.code).toBe(1);
+    expect(recovered.out).toContain('- Call same: send_sms responded with success: false.\n');
+    const all = await run(['check', mixed]);
+    expect(all.out.match(/- Call same: send_sms responded with success: false\./g)).toHaveLength(2);
+    expect(all.out.match(/A later retry succeeded/g)).toHaveLength(1);
+
+    // One claim explains one call.
+    const twice = file({ claims: [{ tool: 'send_sms' }], receipts: [sms(false, 'a'), sms(false, 'b')] });
+    const { out } = await run(['check', twice]);
+    expect(out.match(/- Claim /g)).toHaveLength(1);
+    expect(out.match(/- Call same/g)).toHaveLength(1);
+
+    // The claim is about the call that was made good, so the other one is still named.
+    const claims = [{ tool: 'send_sms', receiptId: 'same' }];
+    for (const receipts of [[sms(false, 'a'), sms(true, 'a'), sms(false, 'b')], [sms(false, 'b'), sms(false, 'a'), sms(true, 'a')]]) {
+      const result = await run(['check', file({ claims, receipts }), '--allow-recovered-calls']);
+      expect(result.out.match(/- Claim /g)).toHaveLength(1);
+      expect(result.out.match(/- Call same/g)).toHaveLength(1);
+    }
+  });
+
   it('uses success rules when explaining a failed call', async () => {
     const rules = [{ tool: 'Send SMS', success: { kind: 'pathExists', path: 'sid' } }];
     const { code, out } = await run(['check', file({ ...unclaimed, rules })]);
@@ -130,6 +156,29 @@ describe('flags', () => {
     expectRejected(await run(['check', file({ claims: [{ tool: 'refund', input: 20 }], receipts: [call] })]), 'claims[0].input');
   });
 
+  it('treats null in the optional fields of a claim as absent', async () => {
+    const claims = [{ tool: 'send_sms', description: null, input: null, receiptId: null, arguments: null }];
+    const { code, out, err } = await run(['check', '--json', file({ ...good, claims })]);
+    expect(err).toBe('');
+    expect(code).toBe(0);
+    expect(JSON.parse(out).runs[0].claims[0]).toEqual({
+      tool: 'send_sms',
+      status: 'verified',
+      evidence: 'accepted',
+      receiptId: 'step-0',
+      reason: 'send_sms responded with success: true.',
+    });
+  });
+
+  it.each(['arguments', 'args', 'parameters'])('refuses a claim with "%s" and no input', async (key) => {
+    const receipts = [{ ...receipt('refund', { success: true }), input: { amount: 50 } }];
+    const claim = { tool: 'refund', [key]: { amount: 20 } };
+    const message = `claims[0] has "${key}", which is not checked: put the claimed arguments in "input"`;
+    expectRejected(await run(['check', file({ claims: [claim], receipts })]), message);
+    expectRejected(await run(['check', file({ claims: [{ ...claim, input: null }], receipts })]), message);
+    expect((await run(['check', file({ claims: [{ ...claim, input: { amount: 50 } }], receipts })])).code).toBe(0);
+  });
+
   it('--allow-recovered-calls accepts a retry that succeeded, and nothing else', async () => {
     const failed = { ...receipt('send_sms', { success: false }), input: { to: 'a' } };
     const retry = { ...receipt('send_sms', { success: true }, 'step-1'), input: { to: 'a' } };
@@ -146,7 +195,7 @@ describe('flags', () => {
     expect(mixed.out).not.toContain('Call step-0');
   });
 
-  it('allowRecoveredCalls in the config wins over the run, and the flag over the config', async () => {
+  it('allowRecoveredCalls works in a run without a config and in a config, and the flag wins', async () => {
     const failed = { ...receipt('send_sms', { success: false }), input: { to: 'a' } };
     const retry = { ...receipt('send_sms', { success: true }, 'step-1'), input: { to: 'a' } };
     const name = file({ claims: [], receipts: [failed, retry], options: { allowRecoveredCalls: true } });
@@ -154,7 +203,6 @@ describe('flags', () => {
     const on = file({ options: { allowRecoveredCalls: true } });
     const plain = file({ claims: [], receipts: [failed, retry] });
     expect((await run(['check', name])).code).toBe(0);
-    expect((await run(['check', name, '--config', off])).code).toBe(1);
     expect((await run(['check', plain, '--config', on])).code).toBe(0);
     expect((await run(['check', plain, '--config', off, '--allow-recovered-calls'])).code).toBe(0);
   });
@@ -182,15 +230,15 @@ describe('flags', () => {
     expect(out).toContain('Call step-2: refund was called again for the same action.');
   });
 
-  it('takes unrecordedArguments from the config over those of the run', async () => {
+  it('takes unrecordedArguments from the config, or from the run when there is no config', async () => {
     const lost = {
       claims: [{ tool: 'get', input: { id: 'x' } }],
       receipts: [{ ...receipt('get', { success: true }), input: { a: 1 } }],
-      options: { unrecordedArguments: ['id'] },
     };
-    expect((await run(['check', file(lost)])).code).toBe(0);
-    const config = file({ options: { unrecordedArguments: [] } });
-    expect((await run(['check', file(lost), '--config', config])).code).toBe(1);
+    const options = { unrecordedArguments: ['id'] };
+    expect((await run(['check', file(lost)])).code).toBe(1);
+    expect((await run(['check', file({ ...lost, options })])).code).toBe(0);
+    expect((await run(['check', file(lost), '--config', file({ options })])).code).toBe(0);
     expectRejected(await run(['check', file(good), '--config', file({ options: { unrecordedArguments: 'id' } })]), 'must be a list');
   });
 
@@ -224,17 +272,40 @@ describe('--config', () => {
     expect(out.match(/Required tool/g)).toHaveLength(3);
   });
 
-  it('wins over a rule for the same tool in the run, and keeps the other rules', async () => {
-    const config = file({ rules: [{ tool: 'Send SMS', success: { kind: 'pathExists', path: 'sid' } }] });
+  const failed = { claims: [], receipts: [receipt('refund', { success: false })] };
+  it.each([
+    ['a success rule', { rules: [{ tool: 'refund', success: { kind: 'pathAbsent', path: 'zzz' } }] }, /run 1: "rules" /],
+    ['a read rule', { rules: [{ tool: 'refund', effect: 'read' }] }, /run 1: "rules" /],
+    ['allowRecoveredCalls', { options: { allowRecoveredCalls: true } }, /run 1: "options\.allowRecoveredCalls" /],
+    ['unrecordedArguments', { options: { unrecordedArguments: ['id'] } }, /run 1: "options\.unrecordedArguments" /],
+  ])('refuses a run that brings %s of its own', async (_, settings, message) => {
+    const name = file({ ...failed, ...settings });
+    // Even when the config does not mention it.
+    for (const config of [{}, { requiredTools: ['refund'] }, settings]) {
+      const result = await run(['check', name, '--config', file(config)]);
+      expectRejected(result, message);
+      expect(result.err).toContain('belongs in the --config file');
+    }
+    // Without a config the run's settings are trusted, also next to flags.
+    expect((await run(['check', name, '--fail-on-unverified'])).code).not.toBe(2);
+  });
+
+  it('accepts settings in a run that cannot loosen the config', async () => {
+    const settings = { rules: [], options: { allowRecoveredCalls: false, unrecordedArguments: [], failOnUnverified: true } };
+    const config = file({});
+    expect((await run(['check', file({ ...good, ...settings }), '--config', config])).code).toBe(0);
+    expect((await run(['check', file({ ...vague, ...settings }), '--config', config])).code).toBe(1);
+    expect((await run(['check', file({ ...good, requiredTools: ['a_tool'] }), '--config', config])).code).toBe(1);
+  });
+
+  it('refuses two rules for one tool, in a config and in a run', async () => {
     const rules = [
-      { tool: 'send_sms', effect: 'read' },
-      { tool: 'lookup', effect: 'read' },
+      { tool: 'send_sms', success: { kind: 'pathExists', path: 'sid' } },
+      { tool: 'Send SMS', effect: 'read' },
     ];
-    const receipts = [...unclaimed.receipts, receipt('lookup', { success: false }, 'step-1')];
-    const { code, out } = await run(['check', file({ claims: [], receipts, rules }), '--config', config]);
-    expect(code).toBe(1);
-    expect(out).toContain('did not return sid');
-    expect(out).not.toContain('lookup');
+    const message = /rules\[1\] is a second rule for "Send SMS"/;
+    expectRejected(await run(['check', file(good), '--config', file({ rules })]), message);
+    expectRejected(await run(['check', file({ ...good, rules })]), message);
   });
 
   it('a run cannot switch off a strict option, nor the config one set by a flag or run', async () => {
@@ -293,6 +364,7 @@ describe('bad input fails closed', () => {
     ['receipts that are not a list', { claims: [], receipts: {} }, /run 1: no "receipts" list/],
     ['a run without claims', { receipts: [] }, /run 1: no "claims" list/],
     ['an unknown key', { ...good, requiredTool: ['x'] }, /unknown key "requiredTool"/],
+    ['completeReceipts', { ...good, options: { completeReceipts: ['step-0'] } }, /unknown key "completeReceipts"/],
     ['a claim without a tool', { ...good, claims: [{}] }, /claims\[0\]\.tool/],
     ['a claim with a numeric receiptId', { ...good, claims: [{ tool: 'a', receiptId: 1 }] }, /claims\[0\]\.receiptId/],
     ['a receipt without an id', { ...good, receipts: [{ tool: 'a' }] }, /receipts\[0\]\.id/],

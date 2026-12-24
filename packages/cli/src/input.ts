@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import type { VerifyInput } from '@onrecord/core';
 import type { Format } from './formats.js';
 import { parseJson } from './json.js';
-import { InputError, toRun, toSettings, type Settings } from './validate.js';
+import { InputError, refuseLoosening, toRun, toSettings, type Settings } from './validate.js';
 
 /** `file` is the path as given, or "-" for stdin. `run` counts from 1 within the file. */
 export type RecordedRun = { file: string; run: number; traceId?: string; input: VerifyInput };
@@ -33,8 +33,11 @@ async function labelled<T>(label: string, read: () => T | Promise<T>): Promise<T
   }
 }
 
-/** All runs in a file. No runs at all is an error, whatever the format. */
-export const readRuns = (file: string, format: Format, claimsPath?: string): Promise<RecordedFile> =>
+/**
+ * All runs in a file. No runs at all is an error, whatever the format. With a
+ * config, so is a run with settings that could loosen it.
+ */
+export const readRuns = (file: string, format: Format, hasConfig: boolean, claimsPath?: string): Promise<RecordedFile> =>
   labelled(displayName(file), async () => {
     const { runs: items, skippedTraces } = format.split(await readText(file));
     if (items.length === 0) throw new InputError('no runs found');
@@ -45,7 +48,11 @@ export const readRuns = (file: string, format: Format, claimsPath?: string): Pro
           file,
           run: i + 1,
           ...(traceId === undefined ? {} : { traceId }),
-          input: await labelled(`run ${i + 1}`, () => toRun(format.read(item, claimsPath))),
+          input: await labelled(`run ${i + 1}`, () => {
+            const input = toRun(format.read(item, claimsPath));
+            if (hasConfig) refuseLoosening(input);
+            return input;
+          }),
         };
       }),
     );

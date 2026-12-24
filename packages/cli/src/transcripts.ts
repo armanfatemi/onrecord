@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { getPath, type Receipt } from '@onrecord/core';
 import {
   receiptsFromAISDK,
@@ -10,6 +11,9 @@ import type { Format } from './formats.js';
 import { isObject, parseJson, records, type Fields } from './json.js';
 import { InputError } from './validate.js';
 
+/** A tool call, or the result of one, with the id that joins the two. Calls made in parallel share a turn. */
+type Link = { item: number; turn: number; id: unknown; isResult: boolean };
+
 /**
  * Core's adapters skip what they do not know, so the wrong format gives no
  * receipts, just like an agent that called nothing. A provider here says which
@@ -21,8 +25,8 @@ type Provider = {
   keys: string[][];
   /** Why the adapter would not read this item in full, or undefined when it would. */
   problem: (item: Fields) => string | undefined;
-  /** Whether the item holds the result of a tool call. */
-  hasResult: (item: Fields) => boolean;
+  /** All calls and results, in order. Throws for one that the adapter does not read. */
+  links: (items: Fields[]) => Link[];
   /** The content of an assistant message, undefined for other items. */
   answer: (item: Fields) => unknown;
 };
@@ -34,7 +38,7 @@ const hasPart = (content: unknown, types: string[]): boolean =>
   objects(content).some((part) => types.includes(part['type'] as string));
 
 /** Message fields and content parts that hold tool calls or results in some format. */
-const CALL_FIELDS = ['tool_calls', 'function_call', 'toolCalls', 'toolInvocations', 'parts'];
+const CALL_FIELDS = ['tool_calls', 'function_call', 'toolCalls', 'toolResults', 'toolInvocations', 'parts'];
 const ANTHROPIC_PARTS = ['tool_use', 'tool_result', 'mcp_tool_use', 'mcp_tool_result'];
 const AI_SDK_PARTS = ['tool-call', 'tool-result', 'tool-error'];
 const CALL_PARTS = [...ANTHROPIC_PARTS, ...AI_SDK_PARTS, 'tool_call', 'function_call', 'function_call_output'];
@@ -65,6 +69,48 @@ const hasBody = (message: Fields): boolean =>
   isContent(message['content']) ||
   (isEmpty(message['content']) && ['tool_calls', 'refusal', 'audio'].some((key) => !isEmpty(message[key])));
 
+const NOT_READ = 'so a failure would go unseen: write this run in the onrecord form instead (see the README)';
+
+type ItemLink = Pick<Link, 'id' | 'isResult'>;
+const toCall = (id: unknown): ItemLink => ({ id, isResult: false });
+const toResult = (id: unknown): ItemLink => ({ id, isResult: true });
+
+/** `links` for a format where each item is a message or step, so a turn, and can be read alone. */
+const eachItem =
+  (read: (item: Fields) => ItemLink[]) =>
+  (items: Fields[]): Link[] =>
+    items.flatMap((item, i) => read(item).map((link) => ({ item: i, turn: i, ...link })));
+
+/** An id as core reads it: anything but text counts as missing. */
+const idOf = (id: unknown): string | undefined => (typeof id === 'string' && id.trim() !== '' ? id : undefined);
+
+/**
+ * Core drops a result without an earlier call of the same id, and with it a
+ * failure. Results without an id go to calls without one in the latest turn,
+ * which also ends at a result.
+ */
+function refuseStrayResults(links: Link[]): void {
+  const called = new Set<string>();
+  let withoutId = 0;
+  let sawResult = false;
+  let latest: number | undefined;
+  for (const { item, turn, id: raw, isResult } of links) {
+    const id = idOf(raw);
+    if (!isResult) {
+      if (sawResult || turn !== latest) withoutId = 0;
+      latest = turn;
+      if (id === undefined) withoutId++;
+      else called.add(id);
+    } else if (id === undefined ? withoutId-- <= 0 : !called.has(id)) {
+      const name = id === undefined ? 'without an id' : JSON.stringify(id);
+      throw new InputError(
+        `item ${item + 1} has a tool result (${name}) whose call is not in the transcript before it: the file must hold the whole run`,
+      );
+    }
+    sawResult = isResult;
+  }
+}
+
 const chat: Provider = {
   receipts: receiptsFromOpenAIChat,
   keys: [['messages']],
@@ -77,7 +123,9 @@ const chat: Provider = {
       (hasBody(item) || (role === 'assistant' && item['content'] === null) ? undefined : NO_CONTENT)
     );
   },
-  hasResult: (item) => item['role'] === 'tool',
+  links: eachItem((item) =>
+    item['role'] === 'tool' ? [toResult(item['tool_call_id'])] : objects(item['tool_calls']).map((call) => toCall(call['id'])),
+  ),
   answer: (item) => (item['role'] === 'assistant' ? (item['content'] ?? '') : undefined),
 };
 
@@ -90,6 +138,68 @@ const isResponsesItem = (type: string): boolean =>
   /^(reasoning|reasoning_deadline|current_time_reminder|compaction|compaction_trigger|configuration_update)$/.test(type) ||
   /^(program|program_output|tool_search_output|additional_tools|mcp_list_tools|mcp_approval_(request|response))$/.test(type);
 
+const isCallType = (type: unknown): type is string =>
+  typeof type === 'string' && (/^[a-z_]+_call(_output)?$/.test(type) || type === 'tool_search_output');
+
+/**
+ * Calls and outputs that give no receipts on purpose, as in `openai@7.82.1`:
+ * those OpenAI runs itself, and those that only look something up.
+ */
+function isLeftOut({ type, environment }: Fields): boolean {
+  if (/^(web_search|file_search|code_interpreter|image_generation|clock)_call$|^clock_call_output$/.test(type as string)) return true;
+  // These can run on either side, and have no field for a failure.
+  if (/^(tool_search|video_metadata|video_read)_/.test(type as string)) return true;
+  return type === 'shell_call' && isObject(environment) && environment['type'] === 'container_reference';
+}
+
+/**
+ * Asks the adapter itself which calls and outputs it reads, so an item is
+ * accepted as soon as core has learned to read it.
+ */
+function responsesLinks(items: Fields[]): Link[] {
+  /** The latest call for each id it carries, with the id its receipt has. */
+  const calls = new Map<string | undefined, { call: Fields; id: string | undefined }>();
+  const leftOut = new Set<unknown>();
+  const links: Link[] = [];
+  let turn = 0;
+  items.forEach((item, i) => {
+    const { type, status, role } = item;
+    // A response holds no messages but the assistant's.
+    if (role !== undefined && role !== 'assistant') turn++;
+    if (!isCallType(type)) return;
+    const [callId, itemId] = [idOf(item['call_id']), idOf(item['id'])];
+    const refuse = (): never => {
+      throw new InputError(`item ${i + 1} is a "${type}", which is not read, ${NOT_READ}`);
+    };
+
+    if (!type.endsWith('_output')) {
+      const [receipt] = receiptsFromOpenAIResponses([item]);
+      if (receipt !== undefined) {
+        const id = [callId, itemId].find((own) => own === receipt.id);
+        for (const key of [itemId, callId, id]) calls.set(key, { call: item, id });
+        links.push({ item: i, turn, id, isResult: false });
+      } else if (isLeftOut(item)) {
+        leftOut.add(callId);
+      } else refuse();
+      return;
+    }
+
+    if (isLeftOut(item) || (type === 'shell_call_output' && callId !== undefined && leftOut.has(callId))) return;
+    const own = callId ?? itemId;
+    const known = calls.get(own);
+    const isRead =
+      known !== undefined &&
+      !isDeepStrictEqual(receiptsFromOpenAIResponses([known.call]), receiptsFromOpenAIResponses([known.call, item]));
+    if (!isRead && known !== undefined && known.id === own) {
+      // An unfinished output says nothing yet. Anything else would be lost.
+      const isUnfinished = status === 'in_progress' || status === 'incomplete';
+      if (!isUnfinished && (status === 'failed' || !isEmpty(item['output']))) refuse();
+    }
+    links.push({ item: i, turn, id: isRead ? known.id : own, isResult: true });
+  });
+  return links;
+}
+
 const responses: Provider = {
   receipts: receiptsFromOpenAIResponses,
   keys: [['input', 'output']],
@@ -101,7 +211,7 @@ const responses: Provider = {
     if (!['system', 'developer', 'user', 'assistant'].includes(role as string)) return badRole(role);
     return unread(item) ?? (isContent(item['content']) ? undefined : NO_CONTENT);
   },
-  hasResult: ({ type }) => type === 'function_call_output' || type === 'custom_tool_call_output',
+  links: responsesLinks,
   answer: (item) => (item['role'] === 'assistant' ? item['content'] : undefined),
 };
 
@@ -114,9 +224,32 @@ const claude: Provider = {
     const reads = role === 'assistant' ? ['tool_use', 'mcp_tool_use', 'mcp_tool_result'] : ['tool_result'];
     return unread(item, reads) ?? (isContent(item['content']) ? undefined : NO_CONTENT);
   },
-  hasResult: (item) => hasPart(item['content'], ['tool_result', 'mcp_tool_result']),
+  links: eachItem((item) =>
+    objects(item['content']).flatMap(({ type, id, tool_use_id }) => {
+      if (type === 'tool_use' || type === 'mcp_tool_use') return [toCall(id)];
+      return type === 'tool_result' || type === 'mcp_tool_result' ? [toResult(tool_use_id)] : [];
+    }),
+  ),
   answer: (item) => (item['role'] === 'assistant' ? item['content'] : undefined),
 };
+
+/** Whether each entry of a step's `toolCalls` or `toolResults` is also a part of its content, which is what core reads. */
+function isInContent(entries: unknown, type: string, content: unknown): boolean {
+  if (isEmpty(entries)) return true;
+  const parts = objects(content).filter((part) => part['type'] === type);
+  return (
+    Array.isArray(entries) &&
+    entries.every((entry: unknown) => {
+      if (!isObject(entry) || idOf(entry['toolCallId']) === undefined) return false;
+      const same = parts.findIndex((part) =>
+        ['toolCallId', 'toolName', 'input', 'output'].every((key) => !(key in entry) || isDeepStrictEqual(entry[key], part[key])),
+      );
+      if (same === -1) return false;
+      parts.splice(same, 1);
+      return true;
+    })
+  );
+}
 
 const vercel: Provider = {
   receipts: receiptsFromAISDK,
@@ -125,8 +258,8 @@ const vercel: Provider = {
     const { role, content } = item;
     const isStep = role === undefined && item['type'] === undefined;
     if (!isStep && !['system', 'user', 'assistant', 'tool'].includes(role as string)) return badRole(role);
-    // A step can repeat its calls in `toolCalls`; they are in `content` too.
-    const reads = role === 'system' || role === 'user' ? [] : isStep ? [...AI_SDK_PARTS, 'toolCalls'] : AI_SDK_PARTS;
+    // A step can repeat its calls and results in two lists, checked below.
+    const reads = role === 'system' || role === 'user' ? [] : isStep ? [...AI_SDK_PARTS, 'toolCalls', 'toolResults'] : AI_SDK_PARTS;
     const problem = unread(item, reads);
     if (problem !== undefined) return problem;
     if (isStep || role === 'tool' ? !Array.isArray(content) : !isContent(content)) return NO_CONTENT;
@@ -136,9 +269,26 @@ const vercel: Provider = {
         (part['type'] === 'tool-call' && 'args' in part && !('input' in part)) ||
         (part['type'] === 'tool-result' && 'result' in part && !('output' in part)),
     );
-    return old ? 'its tool parts are from AI SDK 4 or older' : undefined;
+    if (old) return 'its tool parts are from AI SDK 4 or older';
+    const partial = [['toolCalls', 'tool-call'] as const, ['toolResults', 'tool-result'] as const].find(
+      ([key, type]) => !isInContent(item[key], type, content),
+    );
+    return partial && `its "${partial[0]}" are not all in its "content"`;
   },
-  hasResult: (item) => hasPart(item['content'], ['tool-result', 'tool-error']),
+  links(items) {
+    const approvals = new Map<unknown, unknown>();
+    return eachItem((item) =>
+      objects(item['content']).flatMap((part) => {
+        const { type, toolCallId, toolCall, approvalId } = part;
+        const id = toolCallId ?? (isObject(toolCall) ? toolCall['toolCallId'] : undefined);
+        if (type === 'tool-approval-request') approvals.set(approvalId, id);
+        if (type === 'tool-call') return [toCall(id)];
+        // A refused approval is the result of its call.
+        if (type === 'tool-approval-response' && part['approved'] === false) return [toResult(id ?? approvals.get(approvalId))];
+        return type === 'tool-result' || type === 'tool-error' ? [toResult(id)] : [];
+      }),
+    )(items);
+  },
   answer: (item) => (item['role'] === undefined || item['role'] === 'assistant' ? item['content'] : undefined),
 };
 
@@ -178,7 +328,12 @@ const lang: Provider = {
       (hasBody(fields) || hasCalls || kind.toLowerCase().startsWith('remove') ? undefined : NO_CONTENT)
     );
   },
-  hasResult: (item) => isTool(open(item).kind),
+  links: eachItem((item) => {
+    const { kind, fields } = open(item);
+    if (isTool(kind)) return [toResult(fields['tool_call_id'])];
+    if (!isAI(kind)) return [];
+    return [...objects(fields['tool_calls']), ...objects(fields['invalid_tool_calls'])].map((call) => toCall(call['id']));
+  }),
   answer(item) {
     const { kind, fields } = open(item);
     return isAI(kind) ? (fields['content'] ?? '') : undefined;
@@ -190,7 +345,8 @@ function holdsCalls(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(holdsCalls);
   if (!isObject(value)) return false;
   return (
-    [...CALL_PARTS, 'custom_tool_call', 'custom_tool_call_output', 'mcp_call'].includes(value['type'] as string) ||
+    CALL_PARTS.includes(value['type'] as string) ||
+    (isCallType(value['type']) && !isLeftOut(value)) ||
     ['tool_calls', 'function_call', 'toolCalls', 'toolInvocations', 'tool_call_id'].some((key) => !isEmpty(value[key])) ||
     Object.values(value).some(holdsCalls)
   );
@@ -261,10 +417,8 @@ function transcript(name: string, provider: Provider): Format {
         if (problem !== undefined) throw new InputError(`item ${i + 1} is not readable as ${name}: ${problem} ${hint}`);
         return item as Fields;
       });
+      refuseStrayResults(provider.links(known));
       const receipts = provider.receipts(known);
-      if (receipts.length === 0 && known.some(provider.hasResult)) {
-        throw new InputError('tool results without any tool call: the file must hold the whole run');
-      }
       return { claims: claimsPath === undefined ? [] : claimsAt(claimsPath, run, known, provider), receipts };
     },
   };

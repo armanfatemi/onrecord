@@ -1,10 +1,8 @@
 import { normalizeToolName, type VerifyInput, type VerifyOptions } from '@onrecord/core';
 import { SWITCHES, type Settings } from './validate.js';
 
-/** Later items replace earlier ones for the same tool. */
-const byTool = <T>(items: T[], name: (item: T) => string): T[] => [
-  ...new Map(items.map((item) => [normalizeToolName(name(item)), item])).values(),
-];
+/** Names each tool once. */
+const uniqueTools = (tools: string[]): string[] => [...new Map(tools.map((tool) => [normalizeToolName(tool), tool])).values()];
 
 /** A strict option is on when either side turns it on. */
 const strictest = (run: VerifyOptions = {}, shared: VerifyOptions = {}): VerifyOptions => {
@@ -16,15 +14,15 @@ const strictest = (run: VerifyOptions = {}, shared: VerifyOptions = {}): VerifyO
 };
 
 /**
- * Adds shared settings to a run. The run is the data being checked, so it
- * cannot loosen them: a shared rule replaces the run's rule for the same tool,
- * required tools add up, and an option is on when either side turns it on. A
- * shared `allowRecoveredCalls` or `unrecordedArguments` replaces the run's.
+ * Adds shared settings to a run or to a config. Required tools add up, and a
+ * strict option is on when either side turns it on. The other settings can
+ * loosen a check: a run that brings them next to a config was refused before
+ * this (`refuseLoosening`), so rules never come from both sides.
  */
 export const applySettings = <T extends Settings>(run: T, shared: Settings): T & Required<Settings> => ({
   ...run,
-  rules: byTool([...(run.rules ?? []), ...(shared.rules ?? [])], (rule) => rule.tool),
-  requiredTools: byTool([...(run.requiredTools ?? []), ...(shared.requiredTools ?? [])], (tool) => tool),
+  rules: [...(run.rules ?? []), ...(shared.rules ?? [])],
+  requiredTools: uniqueTools([...(run.requiredTools ?? []), ...(shared.requiredTools ?? [])]),
   options: strictest(run.options, shared.options),
 });
 

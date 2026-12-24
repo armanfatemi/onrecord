@@ -22,7 +22,9 @@ Options:
   --claims <path>               where a transcript holds the agent's claims, e.g. result.claims:
                                 in the transcript object, or for a plain list of messages in
                                 the JSON of the final assistant message
-  --config <file>               shared rules, requiredTools and options (JSON)
+  --config <file>               shared rules, requiredTools and options (JSON). A run that brings
+                                settings that could loosen it is refused; without a config, a
+                                run's own settings are trusted
   --require <tool>              tool that must have a successful call; repeatable
   --fail-on-unverified          fail when a call's success is unknown
   --fail-on-unclaimed-effects   fail when a successful action was not claimed
@@ -115,7 +117,7 @@ async function main(args: string[]): Promise<number> {
   const shared = applySettings(configFile === undefined ? {} : await readConfig(configFile), flags);
 
   // Read everything first, so all unusable files are named and none is skipped.
-  const read = await Promise.allSettled(files.map((file) => readRuns(file, formats[formatName], claimsPath)));
+  const read = await Promise.allSettled(files.map((file) => readRuns(file, formats[formatName], configFile !== undefined, claimsPath)));
   const errors = read.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []));
   if (errors.length > 0) {
     errors.forEach(printError);

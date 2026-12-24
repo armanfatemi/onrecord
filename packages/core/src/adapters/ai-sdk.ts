@@ -40,6 +40,8 @@ export function receiptsFromAISDK(input: AISDKInput): Receipt[] {
   return record(list, (item, recorder) => {
     const { role, content } = item;
     if (role === 'user' || role === 'system') return;
+    // An assistant message or a step. A list of parts does not show where a step ends.
+    if (role === 'assistant' || (role === undefined && Array.isArray(content))) recorder.endTurn();
     const parts = Array.isArray(content) ? content.filter(isObject) : [item];
 
     for (const part of parts) {

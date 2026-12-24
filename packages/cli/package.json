@@ -1,0 +1,43 @@
+{
+  "name": "@onrecord/cli",
+  "version": "0.1.0",
+  "description": "Check recorded AI agent runs from the command line or CI: did the actions the agent claims actually happen?",
+  "license": "MIT",
+  "author": {
+    "name": "Arman Fatemi",
+    "email": "armanfatemi@users.noreply.github.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/armanfatemi/onrecord.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/armanfatemi/onrecord/tree/main/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/armanfatemi/onrecord/issues"
+  },
+  "type": "module",
+  "bin": {
+    "onrecord": "bin/onrecord.js"
+  },
+  "files": [
+    "bin",
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@onrecord/core": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "5.9.2",
+    "vitest": "^5.1.2"
+  }
+}

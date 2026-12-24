@@ -1,6 +1,7 @@
 # Adapters
 
-`@onrecord/core/adapters` turns an agent's messages into `Receipt[]`. It has no
+`@onrecord/core/adapters` turns an agent's messages, or its
+[OpenTelemetry traces](#opentelemetry-traces), into `Receipt[]`. It has no
 dependencies and does not import any provider SDK.
 
 ```ts
@@ -55,6 +56,44 @@ Missing and repeated ids:
   the calls stay `undetermined`, and a failure among those results is not seen.
 - A second result for a call replaces the first, unless the first was an error.
 
+## OpenTelemetry traces
+
+```ts
+import { receiptsByTraceFromOTel, receiptsFromOTel } from '@onrecord/core/adapters';
+
+receiptsFromOTel(trace); // one run
+
+// Several runs in one export: one list per trace, earliest first
+for (const { traceId, receipts } of receiptsByTraceFromOTel(exported)) {
+  const verdict = verify({ claims: [], receipts, requiredTools: ['stripe_refund'] });
+}
+```
+
+Both accept OTLP/JSON (`{ resourceSpans }`), a list of such exports, or a list of
+spans, as the JS SDK's `ReadableSpan` or as written by the console exporters.
+
+Three kinds of tool span are read:
+
+| Convention | Recognised by |
+| --- | --- |
+| OpenTelemetry GenAI | `gen_ai.operation.name` = `execute_tool`, or `mcp.method.name` = `tools/call` |
+| OpenInference | `openinference.span.kind` = `TOOL` |
+| Vercel AI SDK, older form | `ai.operationId` = `ai.toolCall` |
+
+- **Content is often not recorded.** The GenAI conventions make a tool's
+  arguments and result opt-in. A span without a result gives an `undetermined`
+  call, never a success, even when the span's status is OK: that status only says
+  that nothing was thrown. Turn on content recording to check results and
+  claimed arguments.
+- An error status, an exception event or `error.type` becomes `Receipt.error`.
+- Calls are ordered by start time. The id is the call id, or else the span id.
+- When a tool span holds another one for the same call, such as a framework's
+  span around an MCP client's, they give one receipt. They count as the same call
+  when tool name, call id and arguments agree, as far as both have them, and no
+  model or agent span lies between them.
+- Pass whole traces. Sampling, or a span that was never exported, looks the same
+  as a call that was not made.
+
 ## What was checked
 
 Checked 2026-12-24 against published packages.
@@ -67,6 +106,9 @@ Checked 2026-12-24 against published packages.
 | AI SDK | `ai@7.1.20`, `@ai-sdk/provider-utils@5.0.99` | types and source | yes, with a mock model |
 | LangChain JS | `@langchain/core@1.5.7` | types and source | yes, with its message classes |
 | LangChain Python | `langchain-core==1.9.6` | source | no |
+| OTel GenAI conventions | `open-telemetry/semantic-conventions-genai` at `984cd33`, and tag `v0.1.0` | specification | Python SDK 1.46.2, spans written by hand |
+| OpenInference | `@arizeai/openinference-semantic-conventions@2.18.1`; repository at `2bd706c` | source | yes, `@arizeai/openinference-instrumentation-langchain@4.2.6` |
+| AI SDK telemetry | `@ai-sdk/otel@1.0.211` with `ai@7.1.20` | source | yes, current and older form, with a mock model |
 
 "Run" was done by hand, outside this repository, and is not part of
 `npm run check`:
@@ -102,7 +144,19 @@ Shapes used:
   `tool_call_id` and `status`. `invalid_tool_calls` are kept, after the valid
   ones of the same message.
 
+- **Traces:** arguments and results are in `gen_ai.tool.call.arguments` and
+  `gen_ai.tool.call.result`, `input.value` and `output.value`, or
+  `ai.toolCall.args` and `ai.toolCall.result`. The GenAI conventions are still in
+  development. Since after `v0.1.0` they wrap a result as `{ value, parts }`;
+  both forms are read.
+
 ## Known limits
+
+- Traces: OTLP/JSON with snake_case names (`resource_spans`) and OTLP protobuf are
+  not read and give an empty list. The OTLP specification uses lowerCamelCase.
+- Traces: a result kept elsewhere (`gen_ai.tool.call.result_ref`) is not fetched.
+- Traces: a tool whose own result has only the key `value` cannot be told from the
+  wrapper, and is unwrapped.
 
 - Tools the provider runs itself, such as web search and code execution, give no
   receipts, except MCP calls. For the AI SDK they do, as ordinary parts.

@@ -64,7 +64,7 @@ export class VerifyAgent implements INodeType {
 				default: '',
 				placeholder: 'e.g. output.actions',
 				description:
-					'Where in the item the agent lists the actions it says it took, as a list of objects with a "tool" name and an optional "description". Leave empty to check only failed calls and required tools.',
+					'Where in the item the agent lists the actions it says it took, as a list of objects with a "tool" name and an optional "description" and "input" (the arguments it used). Leave empty to check only failed calls and required tools.',
 			},
 			{
 				displayName: 'Tool Rules',
@@ -175,6 +175,14 @@ export class VerifyAgent implements INodeType {
 				default: {},
 				options: [
 					{
+						displayName: 'Fail on Repeated Calls',
+						name: 'failOnRepeatedCalls',
+						type: 'boolean',
+						default: false,
+						description:
+							'Whether to send an item to Not verified when a tool that changes something was called again with the same arguments after a call that did not fail',
+					},
+					{
 						displayName: 'Fail on Unclaimed Effects',
 						name: 'failOnUnclaimedEffects',
 						type: 'boolean',
@@ -241,6 +249,7 @@ export class VerifyAgent implements INodeType {
 				rules: rulesFromRows(rows),
 				failOnUnverified: options.failOnUnverified === true,
 				failOnUnclaimedEffects: options.failOnUnclaimedEffects === true,
+				failOnRepeatedCalls: options.failOnRepeatedCalls === true,
 			});
 
 			if (result.stepsMissing && options.whenStepsMissing === 'error' && !this.continueOnFail()) {

@@ -20,6 +20,7 @@ const config = (over: Partial<CheckConfig> = {}): CheckConfig => ({
 	rules: [],
 	failOnUnverified: false,
 	failOnUnclaimedEffects: false,
+	failOnRepeatedCalls: false,
 	...over,
 });
 

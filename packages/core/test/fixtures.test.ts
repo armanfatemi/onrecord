@@ -21,6 +21,7 @@ const comparable = (v: Verdict) => ({
   failedCalls: ids(v.failedCalls),
   undeterminedCalls: ids(v.undeterminedCalls),
   unclaimedEffects: ids(v.unclaimedEffects),
+  repeatedCalls: ids(v.repeatedCalls),
 });
 
 const files = readdirSync(dir).filter((name) => name.endsWith('.json')).sort();

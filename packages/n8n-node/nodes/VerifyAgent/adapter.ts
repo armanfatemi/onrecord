@@ -13,6 +13,7 @@ export type CheckConfig = {
 	failOnUnverified: boolean;
 	failOnUnclaimedEffects: boolean;
 	failOnRepeatedCalls: boolean;
+	allowRecoveredCalls: boolean;
 };
 
 export type CheckResult = {
@@ -257,6 +258,7 @@ export function checkItem(json: Record<string, unknown>, config: CheckConfig): C
 			failOnUnverified: config.failOnUnverified,
 			failOnUnclaimedEffects: config.failOnUnclaimedEffects,
 			failOnRepeatedCalls: config.failOnRepeatedCalls,
+			allowRecoveredCalls: config.allowRecoveredCalls,
 			unrecordedArguments: UNRECORDED_ARGUMENTS,
 			completeReceipts: [...inputs.keys()].map(receiptId),
 		},

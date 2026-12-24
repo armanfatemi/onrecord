@@ -102,7 +102,8 @@ const refundExists: Probe = async (receipt, signal) => {
 Claims are matched to calls after the probes have answered. If one of two calls
 is absent and the other confirmed, a single claim gets the confirmed one. The
 absent call is still listed in `failedCalls` and fails the verdict, unless a rule
-marks the tool as `read`.
+marks the tool as `read`. `allowRecoveredCalls` does not change that: `absent` can
+also mean that the effect differs, and a retry does not undo that.
 
 A probe checks the call, not the claim. If the claim names arguments that differ
 from the call's, it still fails. If they cannot be compared, it stays unverified.

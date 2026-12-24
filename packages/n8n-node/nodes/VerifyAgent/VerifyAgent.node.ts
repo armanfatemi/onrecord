@@ -175,6 +175,14 @@ export class VerifyAgent implements INodeType {
 				default: {},
 				options: [
 					{
+						displayName: 'Allow Recovered Calls',
+						name: 'allowRecoveredCalls',
+						type: 'boolean',
+						default: false,
+						description:
+							'Whether to accept a failed call when a later call to the same tool with the same arguments succeeded. If the first call only timed out, the action may have been done twice.',
+					},
+					{
 						displayName: 'Fail on Repeated Calls',
 						name: 'failOnRepeatedCalls',
 						type: 'boolean',
@@ -250,6 +258,7 @@ export class VerifyAgent implements INodeType {
 				failOnUnverified: options.failOnUnverified === true,
 				failOnUnclaimedEffects: options.failOnUnclaimedEffects === true,
 				failOnRepeatedCalls: options.failOnRepeatedCalls === true,
+				allowRecoveredCalls: options.allowRecoveredCalls === true,
 			});
 
 			if (result.stepsMissing && options.whenStepsMissing === 'error' && !this.continueOnFail()) {

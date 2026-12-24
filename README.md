@@ -32,8 +32,7 @@ summarize(verdict);    // one line for logs
 
 ```bash
 npm install --ignore-scripts   # skips a slow native build that is not needed here
-npm run build
-npm run typecheck && npm run lint && npm test
+npm run check                  # build, then typecheck, lint and tests in parallel
 ```
 
 Running the examples in a real n8n is described in `docs/testing.md`.

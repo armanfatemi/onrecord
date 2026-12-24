@@ -1,0 +1,117 @@
+[
+  {
+    "output": "I let the customer know.",
+    "intermediateSteps": [
+      {
+        "action": {
+          "tool": "send_sms",
+          "toolInput": {
+            "to": "+15550100",
+            "message": "Your parcel is ready."
+          },
+          "log": "Calling send_sms",
+          "messageLog": [
+            {
+              "lc_serializable": true,
+              "lc_kwargs": {
+                "content": [],
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "name": "send_sms",
+                    "args": {
+                      "to": "+15550100",
+                      "message": "Your parcel is ready."
+                    },
+                    "type": "tool_call"
+                  }
+                ],
+                "invalid_tool_calls": [],
+                "additional_kwargs": {},
+                "response_metadata": {}
+              },
+              "lc_namespace": [
+                "langchain_core",
+                "messages"
+              ],
+              "content": [],
+              "additional_kwargs": {},
+              "response_metadata": {},
+              "type": "ai",
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "name": "send_sms",
+                  "args": {
+                    "to": "+15550100",
+                    "message": "Your parcel is ready."
+                  },
+                  "type": "tool_call"
+                }
+              ],
+              "invalid_tool_calls": []
+            }
+          ],
+          "toolCallId": "call_1",
+          "type": "tool_call"
+        },
+        "observation": "[{\"response\":\"{\\\"success\\\":false,\\\"error\\\":\\\"busy\\\"}\"}]"
+      },
+      {
+        "action": {
+          "tool": "send_sms",
+          "toolInput": {
+            "to": "+15550100",
+            "message": "Your parcel is ready."
+          },
+          "log": "Calling send_sms",
+          "messageLog": [
+            {
+              "lc_serializable": true,
+              "lc_kwargs": {
+                "content": [],
+                "tool_calls": [
+                  {
+                    "id": "call_2",
+                    "name": "send_sms",
+                    "args": {
+                      "to": "+15550100",
+                      "message": "Your parcel is ready."
+                    },
+                    "type": "tool_call"
+                  }
+                ],
+                "invalid_tool_calls": [],
+                "additional_kwargs": {},
+                "response_metadata": {}
+              },
+              "lc_namespace": [
+                "langchain_core",
+                "messages"
+              ],
+              "content": [],
+              "additional_kwargs": {},
+              "response_metadata": {},
+              "type": "ai",
+              "tool_calls": [
+                {
+                  "id": "call_2",
+                  "name": "send_sms",
+                  "args": {
+                    "to": "+15550100",
+                    "message": "Your parcel is ready."
+                  },
+                  "type": "tool_call"
+                }
+              ],
+              "invalid_tool_calls": []
+            }
+          ],
+          "toolCallId": "call_2",
+          "type": "tool_call"
+        },
+        "observation": "[{\"response\":\"{\\\"success\\\":true,\\\"sid\\\":\\\"SM0001\\\"}\"}]"
+      }
+    ]
+  }
+]

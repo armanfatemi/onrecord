@@ -68,6 +68,12 @@ export type ClaimResult = {
 
 export type VerifyOptions = {
   /**
+   * Do not fail the verdict for a failed call that is in `recoveredCalls`.
+   * A call that failed with a timeout may still have had its effect, and then
+   * its retry did the action a second time.
+   */
+  allowRecoveredCalls?: boolean;
+  /**
    * Fail the verdict when a call's success could not be determined:
    * unverified claims, `unverifiedRequired`, and `undeterminedCalls`.
    */
@@ -92,6 +98,7 @@ export type VerifyOptions = {
 
 export type VerifyInput = {
   claims: Claim[];
+  /** In the order the calls were made. */
   receipts: Receipt[];
   rules?: ToolRule[];
   requiredTools?: string[];
@@ -103,6 +110,12 @@ export type Verdict = {
   claims: ClaimResult[];
   /** Calls to write tools that failed. */
   failedCalls: Receipt[];
+  /**
+   * The `failedCalls` that a later successful call to the same tool with the
+   * same input made good. Calls whose record may lack an argument are not
+   * included, nor are calls whose probe answered 'absent'.
+   */
+  recoveredCalls: Receipt[];
   /** Calls to write tools whose success could not be determined. */
   undeterminedCalls: Receipt[];
   /** Successful calls to write tools that no claim accounts for. */

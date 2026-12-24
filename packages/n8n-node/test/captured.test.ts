@@ -9,6 +9,7 @@ import {
 import argumentNames from '../../../fixtures/n8n-2.50.9/argument-names.agent-output.json';
 import ghostSms from '../../../fixtures/n8n-2.50.9/ghost-sms-required-tool.agent-output.json';
 import repeatedSms from '../../../fixtures/n8n-2.50.9/repeated-sms.agent-output.json';
+import retriedSms from '../../../fixtures/n8n-2.50.9/retried-sms.agent-output.json';
 import smsVerified from '../../../fixtures/n8n-2.50.9/sms-verified.agent-output.json';
 import strictClaims from '../../../fixtures/n8n-2.50.9/strict-structured-claims.agent-output.json';
 import falseSuccess from '../../../fixtures/n8n-2.50.9/stripe-false-success.agent-output.json';
@@ -18,6 +19,7 @@ const files: Record<string, unknown> = {
 	'argument-names': argumentNames,
 	'ghost-sms-required-tool': ghostSms,
 	'repeated-sms': repeatedSms,
+	'retried-sms': retriedSms,
 	'sms-verified': smsVerified,
 	'strict-structured-claims': strictClaims,
 	'stripe-false-success': falseSuccess,
@@ -33,6 +35,7 @@ const config = (over: Partial<CheckConfig> = {}): CheckConfig => ({
 	failOnUnverified: false,
 	failOnUnclaimedEffects: false,
 	failOnRepeatedCalls: false,
+	allowRecoveredCalls: false,
 	...over,
 });
 
@@ -92,6 +95,13 @@ describe('agent output captured from n8n 2.50.9 (AI Agent 3.1)', () => {
 		expect(off.verdict.repeatedCalls).toHaveLength(1);
 		expect(off.verdict.ok).toBe(true);
 		expect(checkItem(item, config({ failOnRepeatedCalls: true })).verdict.ok).toBe(false);
+	});
+
+	it('retried call: the failure is listed as recovered, verified only with the option on', () => {
+		const item = captured('retried-sms');
+		const off = checkItem(item, config());
+		expect(off.verdict).toMatchObject({ ok: false, recoveredCalls: [{ id: 'step-0' }] });
+		expect(checkItem(item, config({ allowRecoveredCalls: true })).verdict.ok).toBe(true);
 	});
 
 	describe('arguments named id, log and type', () => {

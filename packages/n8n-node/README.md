@@ -67,6 +67,7 @@ Every item gets a `onrecord` field:
   "summary": "Not verified: failed calls: stripe_refund.",
   "claims": [],
   "failedCalls": [{ "id": "step-0", "tool": "stripe_refund", "output": { "success": false, "error": "invalid_currency" } }],
+  "recoveredCalls": [],
   "undeterminedCalls": [],
   "unclaimedEffects": [],
   "repeatedCalls": [],
@@ -85,7 +86,9 @@ tells the model to skip the tool, so the failure shows up on demand.
 
 Loop back to the agent **only** when the verdict shows the action did not
 happen: `missingRequired` is not empty, or a claim has `evidence: "none"`, or
-the call is in `failedCalls`.
+the call is in `failedCalls` and not in `recoveredCalls`. A recovered call has
+already been retried. A call that failed with a timeout may have happened anyway:
+treat it as unknown.
 
 **Never auto-retry when the outcome is unknown** (`undeterminedCalls`,
 `unverifiedRequired`, or a claim with status `unverified`). The SMS may have
@@ -99,6 +102,7 @@ to a person.
 | Required Tools | empty | Tools that must have a successful call. None found: Not verified. |
 | Claims Field | empty | Where the item lists the actions the agent says it took (strict mode, below). |
 | Tool Rules | empty | Per tool: its effect, and how to tell success. |
+| Options > Allow Recovered Calls | off | Do not send to Not verified for a failed call that was [retried with the same arguments and then succeeded](#recovered-calls). |
 | Options > Fail on Unverified | off | Also send to Not verified when a tool was called but its result does not show success or failure. |
 | Options > Fail on Unclaimed Effects | off | Also send to Not verified when a tool changed something the agent did not list. Needs Claims Field. |
 | Options > Fail on Repeated Calls | off | Also send to Not verified when a tool that changes something was called twice with the same arguments. |
@@ -185,6 +189,21 @@ n8n removes arguments named `id`, `log` and `type` from a step's `toolInput`.
 Verify Agent reads them from the step's `messageLog` instead, where n8n keeps
 the model's own request. If the log is missing or does not agree with
 `toolInput`, a claim that lists one of these names is `unverified` at best.
+
+### Recovered calls
+
+`recoveredCalls` lists failed calls that a later call to the same tool, with the
+same arguments, made good. They stay in `failedCalls`, and the item goes to Not
+verified, unless **Allow Recovered Calls** is on. Other failures still count.
+
+**A retry can do the action twice.** A call that failed with a timeout may still
+have sent the SMS or issued the refund. Turn the option on only if a second call
+does no harm, for example because the service gets an idempotency key.
+
+A retry with corrected arguments is not listed: the record cannot tell it from a
+different action, such as a refund for another order. Nor is a retry whose
+arguments cannot be read in full from `messageLog` (see strict mode), or a tool
+whose Effect is **Only Reads**.
 
 ### Repeated calls
 

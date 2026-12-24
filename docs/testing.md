@@ -31,7 +31,8 @@ The node tests include the agent outputs captured from n8n
    the user folder. Checks which of the two nodes wired to Verify Agent's
    outputs received the item, and that the summary gives the expected reason.
 
-The 7 workflows take about 50 seconds together, 30 of them for the setup.
+The 8 workflows take about 50 seconds together, 30 of them for the setup. A run
+with a warm disk cache took 13 seconds.
 
 Result:
 
@@ -44,12 +45,16 @@ Result:
 | `wrong-refund-amount.json` | Not verified | Not verified | Not verified: 1 claim failed: stripe_refund was called with amount: 50, but the claim says amount: 20; unclaimed actions: stripe_refund. |
 | `repeated-sms.json` | Not verified | Not verified | Not verified: repeated calls: send_sms. |
 | `argument-names.json` (not an example) | Verified | Verified | Verified: 1 claim verified. |
+| `retried-sms.json` (not an example) | Verified | Verified | Verified: failed calls: send_sms (a retry succeeded). |
 
 `argument-names.json` showed that n8n drops the arguments `id`, `log` and `type`
 from `toolInput`, at the top level only. The tool itself does receive them, and
 `messageLog` still has them, which is where Verify Agent now reads them. The
 workflow has **Fail on Unverified** on, so it reaches Verified only if all three
 were found.
+
+In `retried-sms.json` the tool refuses the first call and accepts the second, which
+has the same arguments. **Allow Recovered Calls** is on.
 
 To repeat it, with `n8n` and Node.js 24 on `PATH`:
 

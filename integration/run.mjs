@@ -22,7 +22,7 @@ const EXPECTED = {
 	'strict-structured-claims.json': ['Not verified', 'No call to send_sms was made'],
 	'stripe-false-success.json': ['Not verified', 'failed calls: stripe_refund'],
 	'wrong-refund-amount.json': ['Not verified', 'called with amount: 50, but the claim says amount: 20'],
-	'argument-names.json': ['Not verified', '1 claim could not be confirmed'],
+	'argument-names.json': ['Verified', '1 claim verified'],
 };
 const MAX_PARALLEL = 4;
 const COMMAND_TIMEOUT_MS = 180_000;

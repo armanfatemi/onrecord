@@ -111,6 +111,41 @@ describe('claimed arguments', () => {
     expect(status({ id: 7 }, { id: 8 })).toBe('failed');
     expect(status({ to: { id: 7 } }, { to: {} })).toBe('failed');
   });
+
+  it('judges a complete receipt in full, next to one that may leave arguments out', () => {
+    const options = { unrecordedArguments: ['id'], completeReceipts: ['full'] };
+    const result = (receipts: Receipt[]) => check([claim({ id: 7, amount: 20 })], receipts, options).claims[0];
+    const lacksId = call('full', { amount: 20 });
+    expect(result([lacksId])).toMatchObject({
+      status: 'failed',
+      reason: 'refund was called without id, but the claim says id: 7.',
+    });
+    const partial = call('part', { amount: 20 });
+    const hasId = call('full', { id: 7, amount: 20 });
+    for (const [other, expected] of [
+      [lacksId, { status: 'unverified', receiptId: 'part' }],
+      [hasId, { status: 'verified', receiptId: 'full' }],
+    ] as const) {
+      expect(result([partial, other])).toMatchObject(expected);
+      expect(result([other, partial])).toMatchObject(expected);
+    }
+  });
+
+  it('lists a repeat unless the records show a difference', () => {
+    const repeats = (first: unknown, second: unknown, completeReceipts: string[]) =>
+      check([], [call('a', first), call('b', second)], { unrecordedArguments: ['id'], completeReceipts }).repeatedCalls.length;
+    const full = { id: 7, amount: 20 };
+    const partial = { amount: 20 };
+    // 'b' may have had the same id.
+    expect(repeats(full, partial, ['a'])).toBe(1);
+    expect(repeats(partial, full, ['b'])).toBe(1);
+    expect(repeats(partial, partial, [])).toBe(1);
+    expect(repeats(full, { amount: 50 }, ['a'])).toBe(0);
+    expect(repeats(full, { id: 8, amount: 20 }, ['a'])).toBe(0);
+    // Both are known in full, so one really had no id.
+    expect(repeats(full, partial, ['a', 'b'])).toBe(0);
+    expect(repeats(full, partial, [])).toBe(0);
+  });
 });
 
 describe('matching claims with arguments', () => {

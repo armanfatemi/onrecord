@@ -371,7 +371,11 @@ people and can change.
 
 ## GitHub Actions
 
-Until the package is on npm, the workflow builds it from source:
+> **Not yet run on GitHub.** The action's steps were run by hand on macOS and in
+> a Linux container, the way a runner starts them, but never by GitHub Actions
+> itself.
+
+[`action.yml`](../../action.yml) builds the command from source and runs it:
 
 ```yaml
 name: Agent runs
@@ -383,31 +387,46 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: armanfatemi/onrecord@main # better: a commit SHA
         with:
-          repository: armanfatemi/onrecord
-          ref: main # better: a commit SHA
-          path: .onrecord
-          # While that repository is private, also set `token` to one that can read it.
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci --ignore-scripts && npm run build -w @onrecord/core -w @onrecord/cli
-        working-directory: .onrecord
-      - run: node .onrecord/packages/cli/bin/onrecord.js check runs/*.json --config onrecord.json
+          files: runs/*.json
+          config: onrecord.json
 ```
+
+While the onrecord repository is private, only the owner's other private
+repositories can use it, after access is turned on in its Actions settings.
+
+| Input | Meaning |
+| --- | --- |
+| `files` | Required. Glob patterns, one per line |
+| `format` | As `--format`. Default: `onrecord` |
+| `config` | As `--config` |
+| `require` | As `--require`. One tool per line |
+| `fail-on-unverified`, `fail-on-unclaimed-effects`, `fail-on-repeated-calls` | `true` or `false` (default) |
+
+- Paths start at the root of the workspace. A pattern without a match fails the
+  step with exit code 2. `**` needs Bash 4 or newer, which macOS does not come
+  with. `*` does not match names that start with a dot.
+- The step fails with the [exit code](#exit-codes) of the command.
+- It uses the job's Node.js, which must be 20 or newer.
+- For `--claims` or `--json`, run the command yourself in a later step. The
+  output `cli` holds its path, as shown below.
 
 ### Failing runs as regression tests
 
 A recorded run does not change, so a run that failed keeps failing. Save it to
-make sure your config still catches it, one run per file, and expect exit code 1:
+make sure your config still catches it, one run per file, and expect exit code 1.
+Give the step above `id: onrecord` and add:
 
-```bash
-for file in regressions/*.json; do
-  code=0
-  node .onrecord/packages/cli/bin/onrecord.js check "$file" --config onrecord.json || code=$?
-  test "$code" -eq 1 || { echo "$file: expected exit code 1, got $code"; exit 1; }
-done
+```yaml
+      - env:
+          ONRECORD: ${{ steps.onrecord.outputs.cli }}
+        run: |
+          for file in regressions/*.json; do
+            code=0
+            node "$ONRECORD" check "$file" --config onrecord.json || code=$?
+            test "$code" -eq 1 || { echo "$file: expected exit code 1, got $code"; exit 1; }
+          done
 ```
 
 To test a fix in the agent, record the same task again and check the new run

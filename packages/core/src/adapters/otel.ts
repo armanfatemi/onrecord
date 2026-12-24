@@ -86,8 +86,8 @@ function nanoseconds(time: unknown): bigint | undefined {
     if (Math.abs(time) < 1e14) return digits(time * 1e6);
     return digits(Math.abs(time) < 1e17 ? time * 1e3 : time);
   }
-  // Date.parse drops digits after the milliseconds.
-  const iso = typeof time === 'string' ? /^(.+:\d\d)(?:\.(\d+))?(\D.*)?$/.exec(time) : null;
+  // Date.parse drops digits after the milliseconds. The first part stops at the dot, because an offset has a colon too.
+  const iso = typeof time === 'string' ? /^([^.]+:\d\d)(?:\.(\d+))?(\D.*)?$/.exec(time) : null;
   if (!iso) return digits(time);
   const seconds = digits(Date.parse(`${iso[1]}${iso[3] ?? ''}`));
   return seconds === undefined ? undefined : seconds * 1_000_000n + BigInt((iso[2] ?? '').padEnd(9, '0').slice(0, 9));

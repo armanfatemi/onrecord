@@ -52,28 +52,48 @@ export function errorText(detail: unknown, fallback = 'the tool failed'): string
 export type CallInfo = { id: unknown; tool: unknown; input?: unknown };
 export type ResultInfo = { id: unknown; tool?: unknown; output?: unknown; error?: string | undefined };
 
-type Entry = { id: string | undefined; tool: string; input: unknown; turn: number; result?: ResultInfo };
+type Entry = { id: string | undefined; tool: string; input: unknown; result?: ResultInfo };
+
+/** Calls to one tool. Results are given out in order, so those from `next` on have none yet. */
+type Queue = { entries: Entry[]; next: number };
+
+/** The calls of one turn that share an id, or that have none. */
+type Group = { turn: number; size: number; byTool: Map<string, Queue>; open: Set<Queue> };
 
 /** Collects calls and results in the order they happened and joins them. */
 export class Recorder {
   private readonly entries: Entry[] = [];
-  private readonly byId = new Map<string | undefined, Entry[]>();
-  /** Goes up when a call follows a result. Calls made in parallel share a turn. */
+  /** Only the latest turn that used an id, because results go to no other. */
+  private readonly latest = new Map<string | undefined, Group>();
+  /** Calls made in parallel share a turn. */
   private turn = 0;
-  private sawResult = false;
+  private turnEnded = false;
+
+  /** Ends the turn, as does a result. Call it at each step or assistant message. */
+  endTurn(): void {
+    this.turnEnded = true;
+  }
 
   call({ id, tool, input }: CallInfo): void {
-    if (this.sawResult) this.turn++;
-    this.sawResult = false;
-    const entry: Entry = { id: text(id), tool: text(tool) ?? 'unknown tool', input, turn: this.turn };
+    if (this.turnEnded) this.turn++;
+    this.turnEnded = false;
+    const entry: Entry = { id: text(id), tool: text(tool) ?? 'unknown tool', input };
     this.entries.push(entry);
-    const same = this.byId.get(entry.id);
-    if (same) same.push(entry);
-    else this.byId.set(entry.id, [entry]);
+
+    let group = this.latest.get(entry.id);
+    if (group?.turn !== this.turn) {
+      group = { turn: this.turn, size: 0, byTool: new Map(), open: new Set() };
+      this.latest.set(entry.id, group);
+    }
+    let queue = group.byTool.get(entry.tool);
+    if (!queue) group.byTool.set(entry.tool, (queue = { entries: [], next: 0 }));
+    group.size++;
+    queue.entries.push(entry);
+    group.open.add(queue);
   }
 
   result(result: ResultInfo): void {
-    this.sawResult = true;
+    this.endTurn();
     const entry = this.find(text(result.id), text(result.tool));
     // A result sent again replaces the earlier one, but never hides an error.
     if (entry && entry.result?.error === undefined) entry.result = result;
@@ -86,13 +106,18 @@ export class Recorder {
    * answer would be a guess: the result is dropped.
    */
   private find(id: string | undefined, tool: string | undefined): Entry | undefined {
-    const same = this.byId.get(id) ?? [];
-    const turn = id === undefined ? this.turn : same.at(-1)?.turn;
-    let group = same.filter((entry) => entry.turn === turn);
-    if (tool !== undefined && (id === undefined || group.length > 1)) group = group.filter((entry) => entry.tool === tool);
-    if (id !== undefined && group.length === 1) return group[0];
-    const open = group.filter((entry) => entry.result === undefined);
-    return open.every((entry) => entry.tool === open[0]?.tool) ? open[0] : undefined;
+    const group = this.latest.get(id);
+    if (!group || (id === undefined && group.turn !== this.turn)) return undefined;
+    let queue: Queue | undefined;
+    if (tool !== undefined && (id === undefined || group.size > 1)) queue = group.byTool.get(tool);
+    else [queue] = group.size === 1 ? group.byTool.values() : group.open.size === 1 ? group.open : [];
+    if (!queue) return undefined;
+
+    const entry = queue.entries[queue.next];
+    // Its only call was answered before: this is a second result for it.
+    if (!entry) return id !== undefined && queue.entries.length === 1 ? queue.entries[0] : undefined;
+    if (++queue.next === queue.entries.length) group.open.delete(queue);
+    return entry;
   }
 
   /**
@@ -101,11 +126,16 @@ export class Recorder {
    */
   receipts(): Receipt[] {
     const taken = new Set<string>();
+    /** The next number to try for a repeated id. */
+    const numbers = new Map<string, number>();
     return this.entries.map((entry, index) => {
       const base = entry.id ?? `call-${index}`;
-      const free = (id: string) => !taken.has(id) && (id === entry.id || !this.byId.has(id));
+      const free = (id: string) => !taken.has(id) && (id === entry.id || !this.latest.has(id));
       let id = base;
-      for (let n = 2; !free(id); n++) id = `${base}#${n}`;
+      for (let n = numbers.get(base) ?? 2; !free(id); n++) {
+        id = `${base}#${n}`;
+        numbers.set(base, n + 1);
+      }
       taken.add(id);
 
       const receipt: Receipt = { id, tool: entry.tool };

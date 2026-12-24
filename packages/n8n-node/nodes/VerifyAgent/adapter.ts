@@ -12,6 +12,7 @@ export type CheckConfig = {
 	rules: ToolRule[];
 	failOnUnverified: boolean;
 	failOnUnclaimedEffects: boolean;
+	failOnRepeatedCalls: boolean;
 };
 
 export type CheckResult = {
@@ -29,6 +30,9 @@ export type RuleRow = {
 	path?: unknown;
 	value?: unknown;
 };
+
+/** Argument names n8n removes from `toolInput`; see docs/assumptions.md, item 2. */
+const UNRECORDED_ARGUMENTS = ['id', 'log', 'type'];
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
 	typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -90,7 +94,10 @@ export function receiptsFromSteps(steps: unknown): Receipt[] | undefined {
 	});
 }
 
-/** Reads `[{ tool, description?, receiptId? }]`, given as a list or as a JSON string. */
+/**
+ * Reads `[{ tool, description?, input?, receiptId? }]`, given as a list or as a
+ * JSON string. `input` may be a JSON string too; null and '' mean not given.
+ */
 export function claimsFromValue(value: unknown): { claims: Claim[]; problem?: string } {
 	const list = parseOutput(value);
 	if (!Array.isArray(list)) return { claims: [], problem: 'it is not a list' };
@@ -102,6 +109,12 @@ export function claimsFromValue(value: unknown): { claims: Claim[]; problem?: st
 		}
 		const claim: Claim = { tool };
 		if (text(entry.description) !== '') claim.description = text(entry.description);
+		const input = parseOutput(entry.input);
+		if (isObject(input)) {
+			claim.input = input;
+		} else if (input !== undefined && input !== null && input !== '') {
+			return { claims: [], problem: `the input of entry ${index + 1} is not an object` };
+		}
 		if (text(entry.receiptId) !== '') claim.receiptId = text(entry.receiptId);
 		claims.push(claim);
 	}
@@ -165,6 +178,8 @@ export function checkItem(json: Record<string, unknown>, config: CheckConfig): C
 		options: {
 			failOnUnverified: config.failOnUnverified,
 			failOnUnclaimedEffects: config.failOnUnclaimedEffects,
+			failOnRepeatedCalls: config.failOnRepeatedCalls,
+			unrecordedArguments: UNRECORDED_ARGUMENTS,
 		},
 	});
 

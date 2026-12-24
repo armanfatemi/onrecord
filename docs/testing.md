@@ -79,11 +79,11 @@ instruction to list its tools.
 
 The settings panel was tried by hand in the editor of n8n 2.50.9 on 2026-12-24, with
 the packed node: adding a required tool, a Tool Rule and an option, the error for a
-missing Field, and both outputs.
+missing Field, and both outputs. Version 0.1.0 was also installed from npm by name, with
+the request that Settings > Community Nodes sends.
 
 Not tested:
 
-- Installing through Settings > Community Nodes.
 - n8n 3.x, and any n8n older than 2.50.9.
 - AI Agent node versions 2.x, MCP Client Tool, Call n8n Workflow Tool, and
   nodes used directly as tools. Their shapes in `docs/assumptions.md` come from

@@ -81,7 +81,8 @@ something is easily missed, and git keeps it. Record a new run with made-up data
 
 ## Releasing
 
-For the owner. Nothing has been released yet, and the workflow has never been run.
+For the owner. 0.1.0 was released this way on 2026-12-24. Of the setup below, step 6
+is still to do.
 
 Check the packages without publishing anything:
 

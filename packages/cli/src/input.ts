@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { VerifyInput } from '@onrecord/core';
+import type { VerifyInput } from 'onrecord-core';
 import type { Format } from './formats.js';
 import { parseJson } from './json.js';
 import { InputError, refuseLoosening, toRun, toSettings, type Settings } from './validate.js';

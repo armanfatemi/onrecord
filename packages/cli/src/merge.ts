@@ -1,4 +1,4 @@
-import { normalizeToolName, type VerifyInput, type VerifyOptions } from '@onrecord/core';
+import { normalizeToolName, type VerifyInput, type VerifyOptions } from 'onrecord-core';
 import { SWITCHES, type Settings } from './validate.js';
 
 /** Names each tool once. */

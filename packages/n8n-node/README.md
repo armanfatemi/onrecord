@@ -17,29 +17,12 @@ right one, only whether it happened and whether the tool reported success.
 
 ## Install
 
-Self-hosted n8n only. The package is **not on npm yet** and is not a verified
-community node, so it cannot be installed on n8n Cloud.
+Self-hosted n8n only. This is not a verified community node, so it cannot be
+installed on n8n Cloud.
 
-Until it is published, install from source:
-
-```bash
-git clone https://github.com/armanfatemi/onrecord.git && cd onrecord
-npm install --ignore-scripts
-npm run build
-cd packages/n8n-node && npm pack
-```
-
-Then, in your n8n user folder (usually `~/.n8n`):
-
-```bash
-mkdir -p ~/.n8n/nodes && cd ~/.n8n/nodes
-npm install --ignore-scripts /path/to/n8n-nodes-onrecord-0.1.0.tgz
-```
-
-Restart n8n. Once the package is published, it installs from **Settings >
-Community Nodes** by name instead. n8n's documentation says that from n8n 3.0
-unverified community packages are off by default
-(`N8N_UNVERIFIED_PACKAGES_ENABLED`); this has not been tried here.
+Go to **Settings > Community Nodes > Install** and enter `n8n-nodes-onrecord`. n8n's
+documentation says that from n8n 3.0 unverified community packages are off by
+default (`N8N_UNVERIFIED_PACKAGES_ENABLED`); this has not been tried here.
 
 Tested with n8n 2.50.9 and AI Agent node version 3.1. Older AI Agent versions
 (2.x) write tool results differently and are handled on a best-effort basis.

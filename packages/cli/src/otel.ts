@@ -1,5 +1,5 @@
-import type { Receipt } from '@onrecord/core';
-import { receiptsByTraceFromOTel } from '@onrecord/core/adapters';
+import type { Receipt } from 'onrecord-core';
+import { receiptsByTraceFromOTel } from 'onrecord-core/adapters';
 import type { Format } from './formats.js';
 import { isObject, records, type Fields } from './json.js';
 import { InputError } from './validate.js';

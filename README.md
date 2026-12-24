@@ -6,7 +6,7 @@ calls, and says which claims hold. It is for people who let agents take real
 actions: send messages, move money, change records.
 
 ```ts
-import { verify } from '@onrecord/core';
+import { verify } from 'onrecord-core';
 
 const verdict = verify({
   // What the agent says it did
@@ -32,14 +32,12 @@ The check is a plain comparison: no LLM and no network calls.
 
 ## Where to start
 
-Nothing here is on npm yet. Each package README says how to install from source.
-
 | You | Go to |
 | --- | --- |
 | use n8n | [Verify Agent](packages/n8n-node/README.md), a node placed after an AI Agent node, and the workflows in [`examples/`](examples) |
-| write TypeScript | [`@onrecord/core`](packages/core/README.md), the library, with [adapters](docs/adapters.md) for OpenAI, Anthropic, Vercel AI SDK and LangChain messages |
-| want to check runs in CI | [`@onrecord/cli`](packages/cli/README.md), which checks recorded runs and saved transcripts and sets an exit code |
-| have OpenTelemetry traces | [Reading traces](docs/adapters.md#opentelemetry-traces) with `@onrecord/core/adapters` |
+| write TypeScript | [`onrecord-core`](packages/core/README.md), the library (`npm install onrecord-core`), with [adapters](docs/adapters.md) for OpenAI, Anthropic, Vercel AI SDK and LangChain messages |
+| want to check runs in CI | [`onrecord`](packages/cli/README.md), the command (`npx onrecord check runs.json`), which checks recorded runs and saved transcripts and sets an exit code |
+| have OpenTelemetry traces | [Reading traces](docs/adapters.md#opentelemetry-traces) with `onrecord-core/adapters` |
 
 ## Limits
 

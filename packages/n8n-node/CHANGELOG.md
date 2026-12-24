@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
+
+First release on npm. Compared with earlier builds from source:
 
 - Claims can carry `input`, the arguments the agent says it used. A claim whose
   arguments differ from the call is `failed`.

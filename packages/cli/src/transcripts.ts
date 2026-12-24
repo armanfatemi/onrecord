@@ -1,12 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
-import { getPath, type Receipt } from '@onrecord/core';
+import { getPath, type Receipt } from 'onrecord-core';
 import {
   receiptsFromAISDK,
   receiptsFromAnthropic,
   receiptsFromLangChain,
   receiptsFromOpenAIChat,
   receiptsFromOpenAIResponses,
-} from '@onrecord/core/adapters';
+} from 'onrecord-core/adapters';
 import type { Format } from './formats.js';
 import { isObject, parseJson, records, type Fields } from './json.js';
 import { InputError } from './validate.js';

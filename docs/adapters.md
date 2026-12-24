@@ -1,12 +1,12 @@
 # Adapters
 
-`@onrecord/core/adapters` turns an agent's messages, or its
+`onrecord-core/adapters` turns an agent's messages, or its
 [OpenTelemetry traces](#opentelemetry-traces), into `Receipt[]`. It has no
 dependencies and does not import any provider SDK.
 
 ```ts
-import { verify } from '@onrecord/core';
-import { receiptsFromOpenAIChat } from '@onrecord/core/adapters';
+import { verify } from 'onrecord-core';
+import { receiptsFromOpenAIChat } from 'onrecord-core/adapters';
 
 const receipts = receiptsFromOpenAIChat(messages);
 const verdict = verify({ claims, receipts, requiredTools: ['stripe_refund'] });
@@ -63,7 +63,7 @@ Missing and repeated ids:
 ## OpenTelemetry traces
 
 ```ts
-import { receiptsByTraceFromOTel, receiptsFromOTel } from '@onrecord/core/adapters';
+import { receiptsByTraceFromOTel, receiptsFromOTel } from 'onrecord-core/adapters';
 
 receiptsFromOTel(trace); // one run
 

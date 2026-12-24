@@ -6,3 +6,6 @@
   arguments differ from the call is `failed`.
 - New output field `repeatedCalls` and option **Fail on Repeated Calls**, for a
   tool called twice with the same arguments.
+- Arguments named `id`, `log` and `type`, which n8n removes from `toolInput`,
+  are read from `messageLog`. Claims that name them can now be verified or
+  failed, and calls that differ only in them are no longer listed as repeated.

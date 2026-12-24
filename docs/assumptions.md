@@ -60,7 +60,14 @@ Agent typeVersion 3 and 3.1 (default since n8n 1.117.0; 3.1 since 2.1.0):
   `'""'` when there is no data.
 - `toolInput` is not a faithful copy: argument keys `id`, `log`, `type` are
   stripped (captured 2026-12-24: top level only; `messageLog` still has them),
-  and MCP calls gain a `tool` key.
+  and MCP calls gain a `tool` key, plus `_n8nOriginalToolArg` when the call
+  had its own `tool` or `toolCallId` argument.
+- `messageLog[].tool_calls[]` holds `{ id, name, args }` with the complete
+  arguments, and again under `lc_kwargs` (captured). `id` equals
+  `action.toolCallId`. From source: with Anthropic thinking the calls are only
+  in `content[]` as `tool_use` blocks, without an argument named `tool`. When
+  parallel calls share one message (Anthropic thinking, Gemini), only the first
+  step has it and the others have an empty `messageLog`.
 - `action.tool` is the name the model called: the node name with runs of
   characters outside `[a-zA-Z0-9_-]` replaced by `_`.
 
@@ -68,10 +75,21 @@ Agent typeVersion 2.x differs: LangChain steps without `type`/`errored`;
 `observation` is the tool's raw return and can be missing in streaming mode.
 Version 1 is removed in n8n 3.0.
 
-**Effect on design:** none on core. The adapter unwraps the one-item list and
-the `response` wrapper, maps `errored` to `Receipt.error`, and leaves `'""'`
-undetermined. A claimed argument named `id`, `log` or `type` that is absent from
-`toolInput` makes the claim unverified, not failed.
+**Effect on design:** the adapter unwraps the one-item list and the `response`
+wrapper, maps `errored` to `Receipt.error`, and leaves `'""'` undetermined.
+
+It takes `id`, `log` and `type` from the logged call with the same id and tool
+name. The log is used only if it has one version of that call, and every
+difference from `toolInput` is a name n8n is known to remove or add. A step with
+an empty log may use another step's, if no other step has its call id. Such a
+call is complete: a claimed `id` it lacks fails the claim. For any other call a
+missing `id`, `log` or `type` makes the claim unverified, not failed.
+
+Both kinds can occur in one item, so core has the option `completeReceipts`,
+which lists the receipts `unrecordedArguments` does not apply to. When a
+complete and an incomplete call are the same apart from what the second may
+lack, the later one is listed as repeated: a possible double action is
+reported, not hidden.
 
 ## 3. Two named outputs — confirmed
 

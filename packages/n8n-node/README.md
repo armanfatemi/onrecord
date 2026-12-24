@@ -181,8 +181,10 @@ out are not checked. `20` and `"20"` count as equal; other text must match
 exactly, so tell the agent to copy values, not to rephrase them. Lists must
 match in full.
 
-n8n does not record arguments named `id`, `log` or `type`. A claim that lists
-one of them is `unverified` at best, so tell the agent to leave them out.
+n8n removes arguments named `id`, `log` and `type` from a step's `toolInput`.
+Verify Agent reads them from the step's `messageLog` instead, where n8n keeps
+the model's own request. If the log is missing or does not agree with
+`toolInput`, a claim that lists one of these names is `unverified` at best.
 
 ### Repeated calls
 
@@ -202,8 +204,9 @@ list is only reported unless **Fail on Repeated Calls** is on.
   counts as verified.
 - The comparison is between the claim and the call. If the agent refunds the
   wrong amount and says so, the claim is verified.
-- Two calls that differ only in an argument named `id`, `log` or `type` look the
-  same in n8n's record and are listed as repeated.
+- When a step's `messageLog` cannot be used (see strict mode), its arguments
+  named `id`, `log` and `type` are unknown. A call that may differ from an
+  earlier one only in those is listed as repeated.
 
 ## Licence
 

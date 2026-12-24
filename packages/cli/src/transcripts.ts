@@ -141,11 +141,14 @@ const isResponsesItem = (type: string): boolean =>
 const isCallType = (type: unknown): type is string =>
   typeof type === 'string' && (/^[a-z_]+_call(_output)?$/.test(type) || type === 'tool_search_output');
 
-/** Calls and outputs that OpenAI runs itself, as in `openai@7.82.1`. They give no receipts. */
-function isHosted({ type, execution, environment }: Fields): boolean {
+/**
+ * Calls and outputs that give no receipts on purpose, as in `openai@7.82.1`:
+ * those OpenAI runs itself, and those that only look something up.
+ */
+function isLeftOut({ type, environment }: Fields): boolean {
   if (/^(web_search|file_search|code_interpreter|image_generation|clock)_call$|^clock_call_output$/.test(type as string)) return true;
-  // These can run on either side, and say where.
-  if (/^(tool_search|video_metadata|video_read)_/.test(type as string)) return execution === 'server';
+  // These can run on either side, and have no field for a failure.
+  if (/^(tool_search|video_metadata|video_read)_/.test(type as string)) return true;
   return type === 'shell_call' && isObject(environment) && environment['type'] === 'container_reference';
 }
 
@@ -156,7 +159,7 @@ function isHosted({ type, execution, environment }: Fields): boolean {
 function responsesLinks(items: Fields[]): Link[] {
   /** The latest call for each id it carries, with the id its receipt has. */
   const calls = new Map<string | undefined, { call: Fields; id: string | undefined }>();
-  const hosted = new Set<unknown>();
+  const leftOut = new Set<unknown>();
   const links: Link[] = [];
   let turn = 0;
   items.forEach((item, i) => {
@@ -175,13 +178,13 @@ function responsesLinks(items: Fields[]): Link[] {
         const id = [callId, itemId].find((own) => own === receipt.id);
         for (const key of [itemId, callId, id]) calls.set(key, { call: item, id });
         links.push({ item: i, turn, id, isResult: false });
-      } else if (isHosted(item)) {
-        hosted.add(callId);
+      } else if (isLeftOut(item)) {
+        leftOut.add(callId);
       } else refuse();
       return;
     }
 
-    if (isHosted(item) || (type === 'shell_call_output' && callId !== undefined && hosted.has(callId))) return;
+    if (isLeftOut(item) || (type === 'shell_call_output' && callId !== undefined && leftOut.has(callId))) return;
     const own = callId ?? itemId;
     const known = calls.get(own);
     const isRead =
@@ -343,7 +346,7 @@ function holdsCalls(value: unknown): boolean {
   if (!isObject(value)) return false;
   return (
     CALL_PARTS.includes(value['type'] as string) ||
-    (isCallType(value['type']) && !isHosted(value)) ||
+    (isCallType(value['type']) && !isLeftOut(value)) ||
     ['tool_calls', 'function_call', 'toolCalls', 'toolInvocations', 'tool_call_id'].some((key) => !isEmpty(value[key])) ||
     Object.values(value).some(holdsCalls)
   );

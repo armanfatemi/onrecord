@@ -54,6 +54,10 @@ Missing and repeated ids:
   turn share the id (or have none), results are given out in order, but only
   when the calls are to the same tool or the result names its tool. Otherwise
   the calls stay `undetermined`, and a failure among those results is not seen.
+- A turn is one assistant message or AI SDK step, and also ends at a result. In
+  OpenAI Responses items and AI SDK content parts, which do not show where a step
+  ends, it ends only at a result or, for Responses, at a user, system or developer
+  message.
 - A second result for a call replaces the first, unless the first was an error.
 
 ## OpenTelemetry traces
@@ -101,8 +105,8 @@ Checked 2026-12-24 against published packages.
 | Provider | Package | Read | Run |
 | --- | --- | --- | --- |
 | OpenAI Chat | `openai@7.82.1` | types | no |
-| OpenAI Responses | `openai@7.82.1` | types | no |
-| Anthropic | `@anthropic-ai/sdk@1.25.0` | types | no |
+| OpenAI Responses | `openai@7.82.1` | types, and the shell, apply patch and computer use guides | no |
+| Anthropic | `@anthropic-ai/sdk@1.25.0` | types, and the bash and computer use guides | no |
 | AI SDK | `ai@7.1.20`, `@ai-sdk/provider-utils@5.0.99` | types and source | yes, with a mock model |
 | LangChain JS | `@langchain/core@1.5.7` | types and source | yes, with its message classes |
 | LangChain Python | `langchain-core==1.9.6` | source | no |
@@ -131,11 +135,15 @@ Shapes used:
   field, so failure shows only in the content.
 - **OpenAI Responses:** `function_call`, `custom_tool_call` and their `_output`
   items, joined by `call_id`, not `id`. There is no error field. An output with
-  status `in_progress` or `incomplete` is not used. `mcp_call` holds its own
-  `output` and `error`, and its id is `id`.
+  status `in_progress` or `incomplete` is not used, unless it shows a failure as
+  listed below. `mcp_call` holds its own `output` and `error`, and its id is `id`.
+  See also [the built-in tools](#openai-responses-built-in-tools).
 - **Anthropic:** `tool_use` and `tool_result`. `is_error: true` and
   `status: "failed"` are errors; `status: "running"` is not a final result.
-  `mcp_tool_use` and `mcp_tool_result` (beta) are read too.
+  `mcp_tool_use` and `mcp_tool_result` (beta) are read too. The tools Anthropic
+  defines and you run (bash, text editor, memory, computer and browser use) are
+  ordinary `tool_use` blocks. `Receipt.tool` is the block's `name`, which for
+  computer and browser use is the action, such as `left_click`.
 - **AI SDK:** steps hold `tool-call`, `tool-result` and `tool-error` parts with
   the tool's own output. Messages have no `tool-error`: the output is wrapped as
   `{ type, value }`, with `error-text`, `error-json` and `execution-denied` for
@@ -150,6 +158,38 @@ Shapes used:
   development. Since after `v0.1.0` they wrap a result as `{ value, parts }`;
   both forms are read.
 
+### OpenAI Responses: built-in tools
+
+Tools that your own code runs are read:
+
+| Items | `Receipt.tool` | `input` | `output` | Failed when |
+| --- | --- | --- | --- | --- |
+| `apply_patch_call`, `apply_patch_call_output` | `apply_patch` | `operation` | `{ status, output }` | `status` is `failed` |
+| `shell_call`, `shell_call_output` | `shell` | `action` | the list of `{ stdout, stderr, outcome }` | any `outcome` is `timeout`, or has an `exit_code` other than 0 |
+| `local_shell_call`, `local_shell_call_output` | `local_shell` | `action` | `output`, parsed | `output` is a JSON object with an `exit_code` other than 0 |
+| `computer_call`, `computer_call_output` | `computer` | `{ actions }` | the screenshot | `status` is `failed` |
+
+- Without a failure these calls are `undetermined`. A rule can say what success is:
+  `{ kind: 'pathEquals', path: 'status', value: 'completed' }` for `apply_patch`,
+  `{ kind: 'pathEquals', path: '[0].outcome.exit_code', value: 0 }` for `shell`.
+  A `shell_call` can hold several commands, and that rule names only the first
+  entry. A failure in any other entry still fails the call.
+- Some commands use an exit code other than 0 for a normal answer, such as `grep`
+  when it finds nothing. These count as failed too.
+- The types do not say what the JSON of a `local_shell` output holds, so a failure
+  written in another way is not seen. OpenAI has retired this tool. Its output is
+  joined by `call_id`, or by `id` if there is none: the types have only `id`, and
+  OpenAI's Agents SDK for Python writes `call_id`.
+
+Not read:
+
+- What OpenAI runs: `web_search_call`, `file_search_call`, `code_interpreter_call`,
+  `image_generation_call`, `clock_call`, `program`, and a `shell_call` whose
+  `environment` is a `container_reference`. A `shell_call` without an
+  `environment` is read. `mcp_call` is the exception: OpenAI runs it, and it is read.
+- `tool_search_call`, `video_metadata_call` and `video_read_call`, whoever runs
+  them. They only look something up, and their outputs have no field for failure.
+
 ## Known limits
 
 - Traces: OTLP/JSON with snake_case names (`resource_spans`) and OTLP protobuf are
@@ -159,7 +199,8 @@ Shapes used:
   wrapper, and is unwrapped.
 
 - Tools the provider runs itself, such as web search and code execution, give no
-  receipts, except MCP calls. For the AI SDK they do, as ordinary parts.
+  receipts, except MCP calls ([list for OpenAI](#openai-responses-built-in-tools);
+  for Anthropic, every `server_tool_use` block). For the AI SDK they do, as ordinary parts.
 - OpenAI's old `function_call` / `role: "function"` messages are not read.
 - MCP server names and OpenAI namespaces are not part of `Receipt.tool`.
 - AI SDK: UI messages (from `useChat`) are not read and give an empty list;

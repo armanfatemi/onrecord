@@ -323,6 +323,14 @@ describe('start times', () => {
     expect(order('timestamp', 1798131351664002, 1798131351664001)).toBe('10');
     expect(order('start_time', '2026-12-24T16:55:56.262513Z', '2026-12-24T16:55:56.262466Z', '2026-12-24T16:55:56Z')).toBe('210');
   });
+  it.each(['Z', '+00:00', '+05:30', '-08:00', '+0000', ''])('keeps digits below a millisecond with the offset "%s"', (offset) => {
+    const at = (time: string) => `2026-12-24T16:55:${time}${offset}`;
+    expect(order('start_time', at('56.123900'), at('56.123100'), at('56'))).toBe('210');
+    expect(order('start_time', at('56.123100'), at('56.123900'))).toBe('01');
+  });
+  it('applies the offset', () => {
+    expect(order('start_time', '2026-12-24T17:55:56.123200+01:00', '2026-12-24T16:55:56.123100Z', '2026-12-24T08:55:56.123300-08:00')).toBe('102');
+  });
   it('compares milliseconds, microseconds and nanoseconds', () => {
     expect(order('startTime', '1798131351664000001', 1798131351664, [1798131351, 663_000_000])).toBe('210');
   });

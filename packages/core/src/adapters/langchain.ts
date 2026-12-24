@@ -23,6 +23,7 @@ export function receiptsFromLangChain(messages: readonly unknown[]): Receipt[] {
   return record(messages, (message, recorder) => {
     const { kind, fields } = open(message);
     if (AI.has(kind)) {
+      recorder.endTurn();
       for (const call of [...objects(fields['tool_calls']), ...objects(fields['invalid_tool_calls'])]) {
         recorder.call({ id: call['id'], tool: call['name'], input: parseArguments(call['args']) });
       }

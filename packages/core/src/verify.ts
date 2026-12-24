@@ -19,7 +19,16 @@ export function normalizeToolName(name: string): string {
 
 const PREFERENCE: Outcome[] = ['success', 'undetermined', 'failure'];
 
-type Evaluated = { receipt: Receipt; key: string; evaluation: Evaluation; isWrite: boolean; input: unknown };
+/** One call with its outcome, ready to be judged. */
+export type Evaluated = {
+  receipt: Receipt;
+  key: string;
+  evaluation: Evaluation;
+  /** The outcome comes from a probe that found the effect. */
+  confirmed?: boolean;
+  isWrite: boolean;
+  input: unknown;
+};
 
 /** The claimed arguments as plain data, or undefined when the claim names none. */
 function claimedInput(claim: Claim): unknown {
@@ -55,7 +64,7 @@ function resultFor(claim: Claim, entry: Evaluated, comparison: Comparison = { re
   return {
     claim,
     status: outcome === 'success' ? 'verified' : outcome === 'undetermined' ? 'unverified' : 'failed',
-    evidence: outcome === 'success' ? 'accepted' : 'called',
+    evidence: outcome !== 'success' ? 'called' : entry.confirmed === true ? 'confirmed' : 'accepted',
     receiptId: entry.receipt.id,
     reason,
   };
@@ -76,14 +85,12 @@ function noCallLeft(claim: Claim, calls: number, which = ''): ClaimResult {
   return noEvidence(claim, `${made} to ${claim.tool}${which} ${calls === 1 ? 'was' : 'were'} made in this run, and ${taken}.`);
 }
 
-/** Checks claims against receipts. Pure and deterministic. */
-export function verify(input: VerifyInput): Verdict {
-  const { claims, receipts, requiredTools = [], options = {} } = input;
-
+/** The outcome of each call, in order, going by the tool's own answer. */
+export function evaluateCalls(input: VerifyInput): Evaluated[] {
   const rules = new Map<string, ToolRule>();
   for (const rule of input.rules ?? []) rules.set(normalizeToolName(rule.tool), rule);
 
-  const evaluated: Evaluated[] = receipts.map((receipt) => {
+  return input.receipts.map((receipt) => {
     const key = normalizeToolName(receipt.tool);
     const rule = rules.get(key);
     return {
@@ -95,6 +102,16 @@ export function verify(input: VerifyInput): Verdict {
       input: plainInput(receipt.input),
     };
   });
+}
+
+/** Checks claims against receipts. Pure and deterministic. */
+export function verify(input: VerifyInput): Verdict {
+  return judge(input, evaluateCalls(input));
+}
+
+/** The verdict for calls whose outcomes are settled. Shared by `verify` and `confirm`. */
+export function judge(input: VerifyInput, evaluated: Evaluated[]): Verdict {
+  const { claims, requiredTools = [], options = {} } = input;
 
   const byId = new Map<string, Evaluated>();
   for (const entry of evaluated) if (!byId.has(entry.receipt.id)) byId.set(entry.receipt.id, entry);

@@ -69,6 +69,7 @@ Every item gets a `onrecord` field:
   "failedCalls": [{ "id": "step-0", "tool": "stripe_refund", "output": { "success": false, "error": "invalid_currency" } }],
   "undeterminedCalls": [],
   "unclaimedEffects": [],
+  "repeatedCalls": [],
   "missingRequired": [],
   "unverifiedRequired": []
 }
@@ -99,6 +100,7 @@ to a person.
 | Tool Rules | empty | Per tool: its effect, and how to tell success. |
 | Options > Fail on Unverified | off | Also send to Not verified when a tool was called but its result does not show success or failure. |
 | Options > Fail on Unclaimed Effects | off | Also send to Not verified when a tool changed something the agent did not list. Needs Claims Field. |
+| Options > Fail on Repeated Calls | off | Also send to Not verified when a tool that changes something was called twice with the same arguments. |
 | Options > Steps Field | `intermediateSteps` | Where the tool calls are read from. |
 | Options > When Steps Are Missing | Route to Not Verified | Or throw an error. Applies when the field is absent, which usually means Return Intermediate Steps is off. An empty list is fine: the agent called no tools. |
 
@@ -148,7 +150,11 @@ tool call.
            "type": "object",
            "properties": {
              "tool": { "type": "string", "description": "Exact name of the tool" },
-             "description": { "type": "string" }
+             "description": { "type": "string" },
+             "input": {
+               "type": "object",
+               "description": "The arguments you passed to the tool, with the same names and values"
+             }
            },
            "required": ["tool"]
          }
@@ -159,7 +165,7 @@ tool call.
    ```
 
 2. Tell the agent in its system message to list every tool it used under
-   `actions`, with the exact tool names.
+   `actions`, with the exact tool names and the arguments it passed.
 3. In Verify Agent, set **Claims Field** to `output.actions`.
 
 Each claim becomes `verified` (a matching call that succeeded), `unverified`
@@ -167,14 +173,36 @@ Each claim becomes `verified` (a matching call that succeeded), `unverified`
 failed). One tool call backs one claim: two claimed refunds need two refund
 calls. If the claims cannot be read, the item goes to Not verified.
 
+`input` is optional. When a claim has it, the call must contain every argument
+listed there, with the same value. A claimed refund of 20 is `failed` if the
+call was for 50, and the reason names both amounts. Arguments the claim leaves
+out are not checked. `20` and `"20"` count as equal; other text must match
+exactly, so tell the agent to copy values, not to rephrase them. Lists must
+match in full.
+
+n8n does not record arguments named `id`, `log` or `type`. A claim that lists
+one of them is `unverified` at best, so tell the agent to leave them out.
+
+### Repeated calls
+
+`repeatedCalls` lists calls with the same tool and arguments as an earlier call
+in the run, such as the same SMS sent twice. A call repeated after a failure is
+a retry and is not listed, nor are tools whose Effect is **Only Reads**. The
+list is only reported unless **Fail on Repeated Calls** is on.
+
 ## Limits
 
 - It trusts the tool's own answer. A tool that says `success: true` and did
   nothing is not caught.
 - Without Required Tools or strict mode, an agent that calls no tool at all
   passes: there is nothing to check.
-- Tool arguments are not compared with the claim. A refund of the wrong amount
-  that succeeded counts as verified.
+- Arguments are compared only in strict mode, and only those the agent lists
+  under `input`. Without them, a refund of the wrong amount that succeeded
+  counts as verified.
+- The comparison is between the claim and the call. If the agent refunds the
+  wrong amount and says so, the claim is verified.
+- Two calls that differ only in an argument named `id`, `log` or `type` look the
+  same in n8n's record and are listed as repeated.
 
 ## Licence
 

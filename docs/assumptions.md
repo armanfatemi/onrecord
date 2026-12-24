@@ -59,7 +59,8 @@ Agent typeVersion 3 and 3.1 (default since n8n 1.117.0; 3.1 since 2.1.0):
   error `'{"error":...,"errorType":...}'` with `action.errored: true`, and
   `'""'` when there is no data.
 - `toolInput` is not a faithful copy: argument keys `id`, `log`, `type` are
-  stripped, and MCP calls gain a `tool` key.
+  stripped (captured 2026-12-24: top level only; `messageLog` still has them),
+  and MCP calls gain a `tool` key.
 - `action.tool` is the name the model called: the node name with runs of
   characters outside `[a-zA-Z0-9_-]` replaced by `_`.
 

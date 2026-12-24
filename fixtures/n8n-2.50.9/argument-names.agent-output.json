@@ -1,0 +1,99 @@
+[
+  {
+    "output": {
+      "reply": "Note added.",
+      "actions": [
+        {
+          "tool": "add_note",
+          "description": "Note added",
+          "input": {
+            "id": "T7",
+            "log": "support",
+            "type": "internal",
+            "text": "Called back.",
+            "author": {
+              "id": "U1",
+              "log": "x",
+              "type": "agent"
+            }
+          }
+        }
+      ]
+    },
+    "intermediateSteps": [
+      {
+        "action": {
+          "tool": "add_note",
+          "toolInput": {
+            "text": "Called back.",
+            "author": {
+              "id": "U1",
+              "log": "x",
+              "type": "agent"
+            }
+          },
+          "log": "support",
+          "messageLog": [
+            {
+              "lc_serializable": true,
+              "lc_kwargs": {
+                "content": [],
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "name": "add_note",
+                    "args": {
+                      "id": "T7",
+                      "log": "support",
+                      "type": "internal",
+                      "text": "Called back.",
+                      "author": {
+                        "id": "U1",
+                        "log": "x",
+                        "type": "agent"
+                      }
+                    },
+                    "type": "tool_call"
+                  }
+                ],
+                "invalid_tool_calls": [],
+                "additional_kwargs": {},
+                "response_metadata": {}
+              },
+              "lc_namespace": [
+                "langchain_core",
+                "messages"
+              ],
+              "content": [],
+              "additional_kwargs": {},
+              "response_metadata": {},
+              "type": "ai",
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "name": "add_note",
+                  "args": {
+                    "id": "T7",
+                    "log": "support",
+                    "type": "internal",
+                    "text": "Called back.",
+                    "author": {
+                      "id": "U1",
+                      "log": "x",
+                      "type": "agent"
+                    }
+                  },
+                  "type": "tool_call"
+                }
+              ],
+              "invalid_tool_calls": []
+            }
+          ],
+          "toolCallId": "call_1",
+          "type": "internal"
+        },
+        "observation": "[{\"response\":\"{\\\"success\\\":true,\\\"received\\\":{\\\"id\\\":\\\"T7\\\",\\\"log\\\":\\\"support\\\",\\\"type\\\":\\\"internal\\\",\\\"text\\\":\\\"Called back.\\\",\\\"author\\\":{\\\"id\\\":\\\"U1\\\",\\\"log\\\":\\\"x\\\",\\\"type\\\":\\\"agent\\\"}}}\"}]"
+      }
+    ]
+  }
+]

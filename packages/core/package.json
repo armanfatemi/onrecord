@@ -16,6 +16,13 @@
   "bugs": {
     "url": "https://github.com/armanfatemi/onrecord/issues"
   },
+  "keywords": [
+    "ai-agent",
+    "llm",
+    "tool-calls",
+    "verification",
+    "opentelemetry"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -30,8 +37,12 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "src"
   ],
+  "engines": {
+    "node": ">=20"
+  },
   "sideEffects": false,
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

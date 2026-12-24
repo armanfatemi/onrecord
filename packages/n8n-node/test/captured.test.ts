@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { checkItem, rulesFromRows, unwrap, type CheckConfig } from '../nodes/VerifyAgent/adapter';
+import {
+	checkItem,
+	fullInputs,
+	rulesFromRows,
+	unwrap,
+	type CheckConfig,
+} from '../nodes/VerifyAgent/adapter';
 import argumentNames from '../../../fixtures/n8n-2.50.9/argument-names.agent-output.json';
 import ghostSms from '../../../fixtures/n8n-2.50.9/ghost-sms-required-tool.agent-output.json';
 import repeatedSms from '../../../fixtures/n8n-2.50.9/repeated-sms.agent-output.json';
@@ -88,29 +94,64 @@ describe('agent output captured from n8n 2.50.9 (AI Agent 3.1)', () => {
 		expect(checkItem(item, config({ failOnRepeatedCalls: true })).verdict.ok).toBe(false);
 	});
 
-	it('n8n drops the arguments id, log and type, but only at the top level', () => {
-		const item = captured('argument-names');
-		const [step] = item.intermediateSteps as Array<{
-			action: { toolInput: unknown };
+	describe('arguments named id, log and type', () => {
+		type Step = {
+			action: Record<string, unknown> & { toolInput: object; messageLog: unknown[] };
 			observation: string;
-		}>;
+		};
+		const item = captured('argument-names');
+		const [step] = item.intermediateSteps as Step[];
 		const author = { id: 'U1', log: 'x', type: 'agent' };
 		const kept = { text: 'Called back.', author };
-		expect(step.action.toolInput).toEqual(kept);
-		// The tool itself did get them.
-		expect(unwrap(step.observation)).toEqual({
-			success: true,
-			received: { id: 'T7', log: 'support', type: 'internal', ...kept },
-		});
-
-		const statusOf = (input: object) =>
+		const full = { id: 'T7', log: 'support', type: 'internal', ...kept };
+		const statusOf = (input: object, intermediateSteps: unknown[] = [step]) =>
 			checkItem(
-				{ ...item, claims: [{ tool: 'add_note', input }] },
+				{ intermediateSteps, claims: [{ tool: 'add_note', input }] },
 				config({ claimsField: 'claims' }),
 			).verdict.claims[0].status;
-		expect(statusOf({ id: 'T7', text: 'Called back.' })).toBe('unverified');
-		expect(statusOf(kept)).toBe('verified');
-		expect(statusOf({ author: { ...author, id: 'U2' } })).toBe('failed');
+
+		it('n8n drops them from toolInput, but only at the top level', () => {
+			expect(step.action.toolInput).toEqual(kept);
+			// The tool itself did get them.
+			expect(unwrap(step.observation)).toEqual({ success: true, received: full });
+		});
+
+		it('are read from the message log', () => {
+			const { verdict, summary } = checkItem(
+				item,
+				config({ claimsField: 'output.actions', failOnUnverified: true }),
+			);
+			expect(verdict.claims).toMatchObject([{ status: 'verified', evidence: 'accepted' }]);
+			expect(summary).toBe('Verified: 1 claim verified.');
+			expect(statusOf(kept)).toBe('verified');
+			expect(statusOf({ id: 'T8', text: 'Called back.' })).toBe('failed');
+			expect(statusOf({ author: { ...author, id: 'U2' } })).toBe('failed');
+		});
+
+		it('stay unknown without the message log', () => {
+			const bare = [{ ...step, action: { ...step.action, messageLog: undefined } }];
+			expect(statusOf(full, bare)).toBe('unverified');
+			expect(statusOf(kept, bare)).toBe('verified');
+			expect(statusOf({ ...full, text: 'Other' }, bare)).toBe('failed');
+		});
+
+		it('tell apart two calls that differ only in id', () => {
+			const other = JSON.parse(
+				JSON.stringify(step).replaceAll('"T7"', '"T8"').replaceAll('"call_1"', '"call_2"'),
+			) as Step;
+			const again = JSON.parse(JSON.stringify(step).replaceAll('"call_1"', '"call_3"')) as Step;
+			expect(other.action.toolInput).toEqual(step.action.toolInput);
+			expect(
+				checkItem({ intermediateSteps: [step, other, again] }, config()).verdict.repeatedCalls,
+			).toMatchObject([{ id: 'step-2' }]);
+		});
+	});
+
+	it('every captured call has its full arguments in the message log', () => {
+		for (const name of Object.keys(files)) {
+			const steps = captured(name).intermediateSteps as unknown[];
+			expect([...fullInputs(steps).keys()]).toEqual([...steps.keys()]);
+		}
 	});
 });
 

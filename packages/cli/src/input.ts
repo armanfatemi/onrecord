@@ -5,7 +5,9 @@ import { parseJson } from './json.js';
 import { InputError, toRun, toSettings, type Settings } from './validate.js';
 
 /** `file` is the path as given, or "-" for stdin. `run` counts from 1 within the file. */
-export type RecordedRun = { file: string; run: number; input: VerifyInput };
+export type RecordedRun = { file: string; run: number; traceId?: string; input: VerifyInput };
+
+export type RecordedFile = { runs: RecordedRun[]; skippedTraces: number | undefined };
 
 export const displayName = (file: string): string => (file === '-' ? 'stdin' : file);
 
@@ -32,17 +34,22 @@ async function labelled<T>(label: string, read: () => T | Promise<T>): Promise<T
 }
 
 /** All runs in a file. No runs at all is an error, whatever the format. */
-export const readRuns = (file: string, format: Format, claimsPath?: string): Promise<RecordedRun[]> =>
+export const readRuns = (file: string, format: Format, claimsPath?: string): Promise<RecordedFile> =>
   labelled(displayName(file), async () => {
-    const items = format.split(await readText(file));
+    const { runs: items, skippedTraces } = format.split(await readText(file));
     if (items.length === 0) throw new InputError('no runs found');
-    return Promise.all(
-      items.map(async (item, i) => ({
-        file,
-        run: i + 1,
-        input: await labelled(`run ${i + 1}`, () => toRun(format.read(item, claimsPath))),
-      })),
+    const runs = await Promise.all(
+      items.map(async (item, i) => {
+        const traceId = format.traceId?.(item);
+        return {
+          file,
+          run: i + 1,
+          ...(traceId === undefined ? {} : { traceId }),
+          input: await labelled(`run ${i + 1}`, () => toRun(format.read(item, claimsPath))),
+        };
+      }),
     );
+    return { runs, skippedTraces };
   });
 
 export const readConfig = (file: string): Promise<Settings> =>
